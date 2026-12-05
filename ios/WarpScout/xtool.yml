@@ -1,0 +1,4 @@
+version: 1
+bundleID: io.github.warpscout-x.app
+infoPath: Info.plist
+iconPath: ../../assets/AppIcon.png
