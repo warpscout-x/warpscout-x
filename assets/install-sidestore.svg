@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="130" height="32" role="img" aria-label="Add to SideStore">
+  <title>Add to SideStore</title>
+  <rect width="130" height="32" rx="6" fill="#244c9b"/>
+  <text x="65" y="20" text-anchor="middle" fill="#fff" font-family="system-ui, sans-serif" font-size="12" font-weight="600">Add to SideStore</text>
+</svg>

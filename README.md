@@ -17,6 +17,16 @@ The build targets ARM64 iPhones running iOS 17 or later. This version checks Amn
 IPv4. Check results describe the current network and can change between runs. Account registration
 and diagnostics depend on Cloudflare endpoints, which may change independently of this app.
 
+## Installation
+
+[![Add to AltStore Classic](assets/install-altstore.svg)](https://warpscout-x.github.io/?client=altstore)
+[![Add to SideStore](assets/install-sidestore.svg)](https://warpscout-x.github.io/?client=sidestore)
+[![Add to LiveContainer](assets/install-livecontainer.svg)](https://warpscout-x.github.io/?client=livecontainer)
+[![Download IPA](assets/install-download.svg)](https://github.com/warpscout-x/warpscout-x/releases/latest)
+
+To add the source manually, paste `https://warpscout-x.github.io/apps.json` into your
+client's Sources tab. LiveContainer launch and JIT-less compatibility still need device testing.
+
 ## Screenshots
 
 | Scan settings | Scan results |
