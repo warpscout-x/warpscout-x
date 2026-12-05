@@ -8,7 +8,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"time"
 	"unicode"
 )
 
@@ -23,12 +22,19 @@ func (s scanOptions) validate() error {
 	if s.count < 1 || s.count > maxScanEndpoints || s.workers < 1 || s.workers > 3 || s.timeout < 8 || s.timeout > 30 {
 		return errors.New("Choose 1–24 endpoints, 1–3 workers and an 8–30 second timeout.")
 	}
-	switch s.port {
-	case 2408, 500, 1701, 4500:
+	if s.port == 0 || supportedScanPort(s.port) {
 		return nil
-	default:
-		return errors.New("Choose a supported WARP port.")
 	}
+	return errors.New("Choose a supported WARP port.")
+}
+
+func supportedScanPort(port int) bool {
+	for _, allowed := range scanPorts {
+		if port == int(allowed) {
+			return true
+		}
+	}
+	return false
 }
 
 // Cover distinct /24s first, then sample a different host per additional subnet.
@@ -60,27 +66,31 @@ type scanRow struct {
 
 type scanState struct {
 	sync.Mutex
-	total         int
-	rows          []scanRow
-	done          bool
-	canceled      bool
-	speedEnabled  bool
-	speedTotal    int
-	speedComplete int
+	total              int
+	rows               []scanRow
+	done               bool
+	canceled           bool
+	portChecksTotal    int
+	portChecksComplete int
+	speedEnabled       bool
+	speedTotal         int
+	speedComplete      int
 }
 
 type scanSnapshot struct {
-	Total         int       `json:"total"`
-	Complete      int       `json:"complete"`
-	Working       int       `json:"working"`
-	Failed        int       `json:"failed"`
-	Torn          int       `json:"torn"`
-	Done          bool      `json:"done"`
-	Canceled      bool      `json:"canceled"`
-	Rows          []scanRow `json:"rows"`
-	SpeedTotal    int       `json:"speed_total"`
-	SpeedComplete int       `json:"speed_complete"`
-	SpeedEnabled  bool      `json:"speed_enabled"`
+	Total              int       `json:"total"`
+	Complete           int       `json:"complete"`
+	Working            int       `json:"working"`
+	Failed             int       `json:"failed"`
+	Torn               int       `json:"torn"`
+	Done               bool      `json:"done"`
+	Canceled           bool      `json:"canceled"`
+	PortChecksTotal    int       `json:"port_checks_total"`
+	PortChecksComplete int       `json:"port_checks_complete"`
+	Rows               []scanRow `json:"rows"`
+	SpeedTotal         int       `json:"speed_total"`
+	SpeedComplete      int       `json:"speed_complete"`
+	SpeedEnabled       bool      `json:"speed_enabled"`
 }
 
 type scanFilter struct {
@@ -95,6 +105,7 @@ func (s *scanState) snapshot(filter scanFilter) scanSnapshot {
 	s.Lock()
 	result := scanSnapshot{
 		Total: s.total, Complete: len(s.rows), Done: s.done, Canceled: s.canceled,
+		PortChecksTotal: s.portChecksTotal, PortChecksComplete: s.portChecksComplete,
 		SpeedTotal: s.speedTotal, SpeedComplete: s.speedComplete,
 		SpeedEnabled: s.speedEnabled,
 		Rows:         make([]scanRow, 0, len(s.rows)),
@@ -183,7 +194,7 @@ func metricOrder(a, b *float64) (before, equal bool) {
 
 type endpointProbe func(context.Context, account, netip.AddrPort, bool, bool) probeResult
 
-func (s *scanState) run(ctx context.Context, a account, opts scanOptions, endpoints []netip.AddrPort, check endpointProbe) {
+func (s *scanState) run(ctx context.Context, a account, opts scanOptions, endpoints []netip.AddrPort, ports portDiscovery, check endpointProbe) {
 	jobs := make(chan netip.AddrPort)
 	events := make(chan scanRow, opts.workers)
 	var workers sync.WaitGroup
@@ -193,10 +204,7 @@ func (s *scanState) run(ctx context.Context, a account, opts scanOptions, endpoi
 				if ctx.Err() != nil {
 					return
 				}
-				probeCtx, cancel := context.WithTimeout(ctx, time.Duration(opts.timeout)*time.Second)
-				result := check(probeCtx, a, endpoint, false, opts.durability)
-				cancel()
-				events <- scanRow{Endpoint: endpoint.String(), probeResult: result}
+				events <- checkEndpoint(ctx, a, opts, endpoint, ports, check)
 			}
 		})
 	}

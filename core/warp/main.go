@@ -131,9 +131,18 @@ func WarpScanStart(count, workers, timeout, port, durability, speed C.int, rawFi
 	ctx, cancel := context.WithCancel(context.Background())
 	targets := sampleEndpoints(opts.count, uint16(opts.port))
 	state := &scanState{total: len(targets), speedEnabled: speed != 0}
+	if opts.port == 0 {
+		state.portChecksTotal = min(len(targets), portSampleSize) * len(scanPorts)
+	}
 	controller.cancel, controller.scan = cancel, state
 	go func() {
-		state.run(ctx, a, opts, targets, runProbe)
+		var ports portDiscovery
+		if opts.port == 0 {
+			ports = state.discoverPorts(ctx, a, targets, probePort)
+		}
+		if ctx.Err() == nil {
+			state.run(ctx, a, opts, targets, ports, runProbe)
+		}
 		if speed != 0 && ctx.Err() == nil {
 			state.measureSpeeds(ctx, a, speedFilter, measureEndpointSpeed)
 		}

@@ -38,6 +38,8 @@ struct ScanSnapshot: Decodable {
     let torn: Int
     let done: Bool
     let canceled: Bool
+    let port_checks_total: Int
+    let port_checks_complete: Int
     let rows: [ScanRow]
     let speed_enabled: Bool
     let speed_total: Int
@@ -52,7 +54,7 @@ final class ScoutModel {
     var count = 12
     var workers = 2
     var timeout = 15
-    var port = 2408
+    var port = 0
     var durability = true
     var measureSpeed = false
     var filters = Filters()

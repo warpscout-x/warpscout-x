@@ -111,7 +111,7 @@ func TestScanWorkersCancelAndReuse(t *testing.T) {
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		state.run(ctx, account{IPv4: "172.16.0.2"}, opts, targets, func(ctx context.Context, a account, _ netip.AddrPort, negative, durability bool) probeResult {
+		state.run(ctx, account{IPv4: "172.16.0.2"}, opts, targets, portDiscovery{}, func(ctx context.Context, a account, _ netip.AddrPort, negative, durability bool) probeResult {
 			if a.IPv4 != "172.16.0.2" || negative || !durability {
 				t.Error("worker did not receive the account and validation options")
 			}
@@ -146,7 +146,7 @@ func TestScanWorkersCancelAndReuse(t *testing.T) {
 		t.Fatal("worker bound or cancellation outcome incorrect")
 	}
 	next := &scanState{total: 2}
-	next.run(context.Background(), account{}, opts, []netip.AddrPort{targets[0], targets[0], targets[1]},
+	next.run(context.Background(), account{}, opts, []netip.AddrPort{targets[0], targets[0], targets[1]}, portDiscovery{},
 		func(context.Context, account, netip.AddrPort, bool, bool) probeResult {
 			return probeResult{Status: "failed"}
 		})
@@ -154,7 +154,7 @@ func TestScanWorkersCancelAndReuse(t *testing.T) {
 		t.Fatalf("unexpected all-failed snapshot: %+v", snapshot)
 	}
 	empty := &scanState{}
-	empty.run(context.Background(), account{}, opts, nil,
+	empty.run(context.Background(), account{}, opts, nil, portDiscovery{},
 		func(context.Context, account, netip.AddrPort, bool, bool) probeResult {
 			t.Fatal("empty scan invoked a worker")
 			return probeResult{}

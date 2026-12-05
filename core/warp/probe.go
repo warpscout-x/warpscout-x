@@ -31,6 +31,7 @@ const (
 	firstPacket = "<r 2><b 0x858000010001000000000669636c6f756403636f6d0000010001c00c000100010000105a00044d583737>"
 	metaHost    = "speed.cloudflare.com"
 	tunnelDNS   = "1.1.1.1"
+	noHandshake = "No WARP handshake before the deadline."
 )
 
 var ipv4Pools = [...]string{
@@ -81,13 +82,10 @@ func validateAccount(a account) (account, error) {
 
 func allowedEndpoint(value string) (netip.AddrPort, error) {
 	endpoint, err := netip.ParseAddrPort(value)
-	if err == nil && endpoint.Addr().Is4() {
-		switch endpoint.Port() {
-		case 2408, 500, 1701, 4500:
-			for _, pool := range ipv4Pools {
-				if netip.MustParsePrefix(pool).Contains(endpoint.Addr()) {
-					return endpoint, nil
-				}
+	if err == nil && endpoint.Addr().Is4() && supportedScanPort(int(endpoint.Port())) {
+		for _, pool := range ipv4Pools {
+			if netip.MustParsePrefix(pool).Contains(endpoint.Addr()) {
+				return endpoint, nil
 			}
 		}
 	}
@@ -140,7 +138,7 @@ func runProbe(ctx context.Context, a account, endpoint netip.AddrPort, negative,
 		if negative {
 			return probeResult{Status: "negative-blocked", Message: "Negative control: no handshake before the deadline."}
 		}
-		return probeResult{Status: "failed", Message: "No WARP handshake before the deadline."}
+		return probeResult{Status: "failed", Message: noHandshake}
 	}
 	if negative {
 		return probeResult{Status: "failed", Handshake: true, Message: "Unexpected handshake in the negative control."}

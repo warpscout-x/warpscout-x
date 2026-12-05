@@ -27,8 +27,9 @@ private struct ScoutView: View {
                     LabeledContent("Protocol", value: "AmneziaWG · IPv4")
                     Stepper("Endpoints: \(model.count)", value: $model.count, in: 1...24)
                     Stepper("Workers: \(model.workers)", value: $model.workers, in: 1...3)
-                    Stepper("Timeout: \(model.timeout) s per endpoint", value: $model.timeout, in: 8...30)
+                    Stepper("Timeout: \(model.timeout) s per attempt", value: $model.timeout, in: 8...30)
                     Picker("UDP port", selection: $model.port) {
+                        Text("Auto").tag(0)
                         ForEach([2408, 500, 1701, 4500], id: \.self) { Text(String($0)).tag($0) }
                     }
                     Toggle("Measure tunnel RTT and loss", isOn: $model.durability)
@@ -52,6 +53,11 @@ private struct ScoutView: View {
                             .disabled(!model.hasAccount)
                     }
                     if let scan = model.scan {
+                        if scan.port_checks_total > 0 && scan.port_checks_complete < scan.port_checks_total && !scan.done {
+                            ProgressView(value: Double(scan.port_checks_complete), total: Double(scan.port_checks_total)) {
+                                Text("Discovering UDP ports")
+                            }
+                        }
                         ProgressView(value: Double(scan.complete), total: Double(scan.total)) {
                             Text("\(scan.complete) of \(scan.total) checked")
                         }

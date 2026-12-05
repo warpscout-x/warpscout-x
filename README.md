@@ -17,6 +17,11 @@ The build targets ARM64 iPhones running iOS 17 or later. This version checks Amn
 IPv4. Check results describe the current network and can change between runs. Account registration
 and diagnostics depend on Cloudflare endpoints, which may change independently of this app.
 
+The UDP port defaults to Auto. The app samples ports on up to two addresses, then tries
+the preferred ports first for each address. Each port attempt in the main scan uses the
+configured timeout. Select a specific port to run a single-port scan. Results and exported
+profiles use the port that passed tunnel validation.
+
 ## Installation
 
 [![Add to AltStore Classic](assets/install-altstore.svg)](https://warpscout-x.github.io/?client=altstore)
@@ -31,7 +36,7 @@ client's Sources tab. LiveContainer launch and JIT-less compatibility still need
 
 | Scan settings | Scan results |
 | --- | --- |
-| <img src="assets/scan-settings.jpg" alt="Scan settings with tunnel metrics and download speed enabled" width="260"> | <img src="assets/scan-results.jpg" alt="Completed scan with endpoint filters, tunnel metrics, and the profile share button" width="260"> |
+| <img src="assets/scan-settings.jpg" alt="Scan settings with automatic UDP port selection and tunnel metrics enabled" width="260"> | <img src="assets/scan-results.jpg" alt="Completed scan with endpoint filters, tunnel metrics, and the profile share button" width="260"> |
 
 ## Build on Linux
 
