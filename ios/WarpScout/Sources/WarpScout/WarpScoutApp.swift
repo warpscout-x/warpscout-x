@@ -103,6 +103,16 @@ private struct ScoutView: View {
                 }
             }
             .navigationTitle("WarpScout-X")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink {
+                        AboutView()
+                    } label: {
+                        Image(systemName: "info.circle")
+                    }
+                    .accessibilityLabel("About WarpScout-X")
+                }
+            }
         }
         .task {
             guard !initialized else { return }

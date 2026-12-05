@@ -39,9 +39,11 @@ client's Sources tab. LiveContainer launch and JIT-less compatibility still need
 
 ## Screenshots
 
-| Scan settings | AmneziaWG settings | Scan results |
-| --- | --- | --- |
-| <img src="assets/scan-settings.jpg" alt="Scan settings with automatic UDP port selection and custom AmneziaWG settings" width="230"> | <img src="assets/awg-settings.jpg" alt="AmneziaWG packet count, size and first-packet settings" width="230"> | <img src="assets/scan-results.jpg" alt="Completed scan with endpoint filters, tunnel metrics, and the profile share button" width="230"> |
+| Scan settings | AmneziaWG settings |
+| --- | --- |
+| <img src="assets/scan-settings.jpg" alt="Scan settings with automatic UDP port selection and the About button" width="250"> | <img src="assets/awg-settings.jpg" alt="AmneziaWG packet count, size and first-packet settings" width="250"> |
+| **Scan results** | **About WarpScout-X** |
+| <img src="assets/scan-results.jpg" alt="Completed scan with endpoint filters, tunnel metrics, and the profile share button" width="250"> | <img src="assets/about.jpg" alt="About screen with app description, version, build, and website link" width="250"> |
 
 ## Build on Linux
 
