@@ -32,6 +32,11 @@ private struct ScoutView: View {
                         Text("Auto").tag(0)
                         ForEach([2408, 500, 1701, 4500], id: \.self) { Text(String($0)).tag($0) }
                     }
+                    NavigationLink {
+                        AWGSettingsView(settings: model.awg, apply: model.applyAWG)
+                    } label: {
+                        LabeledContent("AmneziaWG settings", value: model.awg.summary)
+                    }
                     Toggle("Measure tunnel RTT and loss", isOn: $model.durability)
                     Toggle("Measure download speed", isOn: $model.measureSpeed)
                 } header: {

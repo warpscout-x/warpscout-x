@@ -45,7 +45,7 @@ func TestAutoPortsFindAndValidatePerEndpoint(t *testing.T) {
 				}
 				tried = append(tried, endpoint.Port())
 				if endpoint.Port() == workingPort {
-					return probeResult{Status: "ok", Handshake: true, Config: renderProfile(a, endpoint)}
+					return probeResult{Status: "ok", Handshake: true, Config: renderProfile(a, endpoint, defaultAWGSettings())}
 				}
 				// A handshake on a preferred port does not make it an exportable result.
 				return probeResult{Status: "failed", Handshake: true}

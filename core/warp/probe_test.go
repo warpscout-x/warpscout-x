@@ -36,7 +36,7 @@ func TestProfileAndValidation(t *testing.T) {
 		"\nDNS = 1.1.1.1, 1.0.0.1\nJc = 6\nJmin = 10\nJmax = 50\nI1 = " + firstPacket +
 		"\n\n[Peer]\nPublicKey = " + second +
 		"\nEndpoint = 188.114.98.58:2408\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = 25\n"
-	if got := renderProfile(a, endpoint); got != want {
+	if got := renderProfile(a, endpoint, defaultAWGSettings()); got != want {
 		t.Fatal("profile differs from the native IPv4 AWG fixture")
 	}
 	if _, err := allowedEndpoint("127.0.0.1:2408"); err == nil {
@@ -151,7 +151,7 @@ func TestUserspaceTunnelLoopback(t *testing.T) {
 		PeerKey:    base64.StdEncoding.EncodeToString(serverKey.PublicKey().Bytes()),
 		IPv4:       clientIP.String(),
 	}
-	if err := client.IpcSet(tunnelConfig(a, remote)); err != nil {
+	if err := client.IpcSet(tunnelConfig(a, remote, defaultAWGSettings())); err != nil {
 		t.Fatal(err)
 	}
 	if err := client.Up(); err != nil {

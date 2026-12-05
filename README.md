@@ -22,6 +22,11 @@ the preferred ports first for each address. Each port attempt in the main scan u
 configured timeout. Select a specific port to run a single-port scan. Results and exported
 profiles use the port that passed tunnel validation.
 
+Open **AmneziaWG settings** to adjust `Jc`, `Jmin`, `Jmax` and the optional first packet
+`I1`. The presets restore the original settings or use those settings with `I1` off.
+Applying edits affects the next scan. Existing results keep the values used to validate
+their endpoints, including in the exported profiles.
+
 ## Installation
 
 [![Add to AltStore Classic](assets/install-altstore.svg)](https://warpscout-x.github.io/?client=altstore)
@@ -34,9 +39,9 @@ client's Sources tab. LiveContainer launch and JIT-less compatibility still need
 
 ## Screenshots
 
-| Scan settings | Scan results |
-| --- | --- |
-| <img src="assets/scan-settings.jpg" alt="Scan settings with automatic UDP port selection and tunnel metrics enabled" width="260"> | <img src="assets/scan-results.jpg" alt="Completed scan with endpoint filters, tunnel metrics, and the profile share button" width="260"> |
+| Scan settings | AmneziaWG settings | Scan results |
+| --- | --- | --- |
+| <img src="assets/scan-settings.jpg" alt="Scan settings with automatic UDP port selection and custom AmneziaWG settings" width="230"> | <img src="assets/awg-settings.jpg" alt="AmneziaWG packet count, size and first-packet settings" width="230"> | <img src="assets/scan-results.jpg" alt="Completed scan with endpoint filters, tunnel metrics, and the profile share button" width="230"> |
 
 ## Build on Linux
 

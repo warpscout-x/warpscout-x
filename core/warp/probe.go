@@ -25,10 +25,6 @@ import (
 const (
 	tunnelMTU   = 1280
 	keepalive   = 25
-	junkCount   = 6
-	junkMin     = 10
-	junkMax     = 50
-	firstPacket = "<r 2><b 0x858000010001000000000669636c6f756403636f6d0000010001c00c000100010000105a00044d583737>"
 	metaHost    = "speed.cloudflare.com"
 	tunnelDNS   = "1.1.1.1"
 	noHandshake = "No WARP handshake before the deadline."
@@ -92,24 +88,35 @@ func allowedEndpoint(value string) (netip.AddrPort, error) {
 	return netip.AddrPort{}, errors.New("Enter an IPv4 WARP endpoint from the upstream pools on port 2408, 500, 1701 or 4500.")
 }
 
-func renderProfile(a account, endpoint netip.AddrPort) string {
-	return fmt.Sprintf("[Interface]\nAddress = %s/32\nPrivateKey = %s\nDNS = 1.1.1.1, 1.0.0.1\nJc = %d\nJmin = %d\nJmax = %d\nI1 = %s\n\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = %d\n",
-		a.IPv4, a.PrivateKey, junkCount, junkMin, junkMax, firstPacket, a.PeerKey, endpoint, keepalive)
+func renderProfile(a account, endpoint netip.AddrPort, awg awgSettings) string {
+	var config strings.Builder
+	fmt.Fprintf(&config, "[Interface]\nAddress = %s/32\nPrivateKey = %s\nDNS = 1.1.1.1, 1.0.0.1\nJc = %d\nJmin = %d\nJmax = %d\n",
+		a.IPv4, a.PrivateKey, awg.jc, awg.jmin, awg.jmax)
+	if awg.i1 != "" {
+		fmt.Fprintf(&config, "I1 = %s\n", awg.i1)
+	}
+	fmt.Fprintf(&config, "\n[Peer]\nPublicKey = %s\nEndpoint = %s\nAllowedIPs = 0.0.0.0/0\nPersistentKeepalive = %d\n", a.PeerKey, endpoint, keepalive)
+	return config.String()
 }
 
-func tunnelConfig(a account, endpoint netip.AddrPort) string {
+func tunnelConfig(a account, endpoint netip.AddrPort, awg awgSettings) string {
 	privateKey, _ := base64.StdEncoding.DecodeString(a.PrivateKey)
 	peerKey, _ := base64.StdEncoding.DecodeString(a.PeerKey)
-	return fmt.Sprintf("private_key=%s\njc=%d\njmin=%d\njmax=%d\ni1=%s\nreplace_peers=true\npublic_key=%s\nendpoint=%s\nallowed_ip=0.0.0.0/0\npersistent_keepalive_interval=%d\n",
-		hex.EncodeToString(privateKey), junkCount, junkMin, junkMax, firstPacket,
+	var config strings.Builder
+	fmt.Fprintf(&config, "private_key=%s\njc=%d\njmin=%d\njmax=%d\n", hex.EncodeToString(privateKey), awg.jc, awg.jmin, awg.jmax)
+	if awg.i1 != "" {
+		fmt.Fprintf(&config, "i1=%s\n", awg.i1)
+	}
+	fmt.Fprintf(&config, "replace_peers=true\npublic_key=%s\nendpoint=%s\nallowed_ip=0.0.0.0/0\npersistent_keepalive_interval=%d\n",
 		hex.EncodeToString(peerKey), endpoint, keepalive)
+	return config.String()
 }
 
 func probe(ctx context.Context, a account, endpoint netip.AddrPort, negative bool) (result probeResult) {
-	return runProbe(ctx, a, endpoint, negative, false)
+	return defaultAWGSettings().runProbe(ctx, a, endpoint, negative, false)
 }
 
-func runProbe(ctx context.Context, a account, endpoint netip.AddrPort, negative, durability bool) (result probeResult) {
+func (awg awgSettings) runProbe(ctx context.Context, a account, endpoint netip.AddrPort, negative, durability bool) (result probeResult) {
 	started := time.Now()
 	defer func() { result.ElapsedMS = time.Since(started).Milliseconds() }()
 	if errors.Is(ctx.Err(), context.Canceled) {
@@ -122,7 +129,7 @@ func runProbe(ctx context.Context, a account, endpoint netip.AddrPort, negative,
 		}
 		a.PrivateKey = base64.StdEncoding.EncodeToString(key.Bytes())
 	}
-	dev, stack, err := openTunnel(a, endpoint)
+	dev, stack, err := openTunnel(a, endpoint, awg)
 	if err != nil {
 		return probeResult{Status: "failed", Message: err.Error()}
 	}
@@ -176,7 +183,7 @@ func runProbe(ctx context.Context, a account, endpoint netip.AddrPort, negative,
 			}
 		}
 	}
-	result.Config = renderProfile(a, endpoint)
+	result.Config = renderProfile(a, endpoint, awg)
 	return result
 }
 
@@ -188,7 +195,7 @@ func classifyInterrupted(result *probeResult, err error) {
 	}
 }
 
-func openTunnel(a account, endpoint netip.AddrPort) (*device.Device, *netstack.Net, error) {
+func openTunnel(a account, endpoint netip.AddrPort, awg awgSettings) (*device.Device, *netstack.Net, error) {
 	tun, stack, err := netstack.CreateNetTUN(
 		[]netip.Addr{netip.MustParseAddr(a.IPv4)}, []netip.Addr{netip.MustParseAddr(tunnelDNS)}, tunnelMTU,
 	)
@@ -196,7 +203,7 @@ func openTunnel(a account, endpoint netip.AddrPort) (*device.Device, *netstack.N
 		return nil, nil, errors.New("Could not create the userspace network stack.")
 	}
 	dev := device.NewDevice(tun, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
-	if err := dev.IpcSet(tunnelConfig(a, endpoint)); err != nil {
+	if err := dev.IpcSet(tunnelConfig(a, endpoint, awg)); err != nil {
 		dev.Close()
 		return nil, nil, errors.New("AmneziaWG rejected the tunnel settings.")
 	}

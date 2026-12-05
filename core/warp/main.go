@@ -109,10 +109,22 @@ func WarpProbeStart(rawEndpoint *C.char, negative C.int) *C.char {
 	})
 }
 
+//export WarpValidateAWG
+func WarpValidateAWG(rawSettings *C.char) *C.char {
+	if _, err := parseAWGSettings(C.GoString(rawSettings)); err != nil {
+		return C.CString(err.Error())
+	}
+	return nil
+}
+
 //export WarpScanStart
-func WarpScanStart(count, workers, timeout, port, durability, speed C.int, rawFilter *C.char) *C.char {
+func WarpScanStart(count, workers, timeout, port, durability, speed C.int, rawFilter, rawSettings *C.char) *C.char {
 	opts := scanOptions{int(count), int(workers), int(timeout), int(port), durability != 0}
 	if err := opts.validate(); err != nil {
+		return C.CString(err.Error())
+	}
+	awg, err := parseAWGSettings(C.GoString(rawSettings))
+	if err != nil {
 		return C.CString(err.Error())
 	}
 	var speedFilter scanFilter
@@ -138,13 +150,13 @@ func WarpScanStart(count, workers, timeout, port, durability, speed C.int, rawFi
 	go func() {
 		var ports portDiscovery
 		if opts.port == 0 {
-			ports = state.discoverPorts(ctx, a, targets, probePort)
+			ports = state.discoverPorts(ctx, a, targets, awg.probePort)
 		}
 		if ctx.Err() == nil {
-			state.run(ctx, a, opts, targets, ports, runProbe)
+			state.run(ctx, a, opts, targets, ports, awg.runProbe)
 		}
 		if speed != 0 && ctx.Err() == nil {
-			state.measureSpeeds(ctx, a, speedFilter, measureEndpointSpeed)
+			state.measureSpeeds(ctx, a, speedFilter, awg.measureEndpointSpeed)
 		}
 		controller.Lock()
 		state.Lock()

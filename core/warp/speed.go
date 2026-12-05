@@ -46,10 +46,10 @@ func (s *scanState) measureSpeeds(ctx context.Context, a account, filter scanFil
 	}
 }
 
-func measureEndpointSpeed(ctx context.Context, a account, endpoint netip.AddrPort, node string) *float64 {
+func (awg awgSettings) measureEndpointSpeed(ctx context.Context, a account, endpoint netip.AddrPort, node string) *float64 {
 	ctx, finish := context.WithTimeout(ctx, speedTimeout)
 	defer finish()
-	dev, stack, err := openTunnel(a, endpoint)
+	dev, stack, err := openTunnel(a, endpoint, awg)
 	if err != nil {
 		return nil
 	}

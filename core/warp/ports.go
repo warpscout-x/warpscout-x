@@ -21,8 +21,8 @@ type portDiscovery struct {
 	reachable  map[uint16]bool
 }
 
-func probePort(ctx context.Context, a account, endpoint netip.AddrPort) bool {
-	dev, _, err := openTunnel(a, endpoint)
+func (awg awgSettings) probePort(ctx context.Context, a account, endpoint netip.AddrPort) bool {
+	dev, _, err := openTunnel(a, endpoint, awg)
 	if err != nil {
 		return false
 	}

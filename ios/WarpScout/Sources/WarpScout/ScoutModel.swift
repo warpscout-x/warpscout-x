@@ -58,6 +58,7 @@ final class ScoutModel {
     var durability = true
     var measureSpeed = false
     var filters = Filters()
+    private(set) var awg = AWGSettings()
     private(set) var hasAccount = false
     private(set) var accountSaved = false
     private(set) var keychainReady = false
@@ -163,11 +164,21 @@ final class ScoutModel {
         }
     }
 
+    func applyAWG(_ settings: AWGSettings) -> String? {
+        guard let request = settings.encoded() else { return "Could not read the AmneziaWG settings." }
+        let error = request.withCString { copyAndFree(WarpValidateAWG(UnsafeMutablePointer(mutating: $0))) }
+        if error == nil { awg = settings }
+        return error
+    }
+
     func startScan() {
-        guard let request = encodedFilters() else { return }
-        let status = request.withCString {
-            WarpScanStart(Int32(count), Int32(workers), Int32(timeout), Int32(port),
-                          durability ? 1 : 0, measureSpeed ? 1 : 0, UnsafeMutablePointer(mutating: $0))
+        guard let request = encodedFilters(), let settings = awg.encoded() else { return }
+        let status = request.withCString { filter in
+            settings.withCString { awg in
+                WarpScanStart(Int32(count), Int32(workers), Int32(timeout), Int32(port),
+                              durability ? 1 : 0, measureSpeed ? 1 : 0,
+                              UnsafeMutablePointer(mutating: filter), UnsafeMutablePointer(mutating: awg))
+            }
         }
         if let error = copyAndFree(status) {
             message = error
