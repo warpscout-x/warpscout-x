@@ -61,23 +61,32 @@ Sources tab.
 ## Build from source
 
 Use Flutter 3.47.6, Python 3 and the Go version required by `core/warp/go.mod`.
-Run `flutter pub get --enforce-lockfile` from the repository root. The Flutter
-native asset hook bundles the platform library built from the same Go source.
+Run `flutter pub get --enforce-lockfile` from the repository root on the host
+that packages the app. Build the matching Go library before running Flutter.
+The native asset hook copies that library from `native/` into the package.
 
 | Target | Build the Go library first | Build environment |
 | --- | --- | --- |
 | Linux x64 | `sh scripts/build-go-shared.sh linux-x64` | Linux, C compiler, CMake, Ninja, GTK 3 development headers |
-| Windows x64 | `sh scripts/build-go-shared.sh windows-x64` | MinGW on the Go build host, then Flutter, MSVC, CMake and the Windows SDK on Windows |
-| Android ARM64 | `sh scripts/build-go-shared.sh android-arm64 /path/to/ndk/bin/aarch64-linux-android24-clang` | JDK 17, Android SDK and NDK |
+| Windows x64 | `sh scripts/build-go-shared.sh windows-x64` | MinGW-w64 on Linux or WSL2 for the Go library. Flutter, MSVC with Desktop development with C++, CMake and the Windows SDK on Windows for packaging. |
+| Android ARM64 | `sh scripts/build-go-shared.sh android-arm64 "$ANDROID_CC"` | JDK 17, Android SDK Platform 36 and NDK 28.2.13676358. |
 | iOS ARM64 | `sh scripts/build-ios-native.sh "$SDKROOT" "$SWIFT_BIN" "$DARWIN_LINKER"` | Linux/WSL2, xcross 2.1.3, Swift 6.4.3, iPhoneOS SDK 27.1 and Darwin linker |
 
-For iOS, point `SDKROOT` at the iPhoneOS SDK, `SWIFT_BIN` at the Linux Swift
+For Android on Linux, set `ANDROID_CC` to
+`$ANDROID_HOME/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang`.
+For Windows, copy `native/windows-x64/warpscout.dll` with the source if building
+the app in a separate Windows checkout. Extract and keep the whole ZIP when testing it.
+
+For iOS, point `SDKROOT` at the iPhoneOS SDK used for compiling the Go library, `SWIFT_BIN` at the Linux Swift
 toolchain's `usr/bin`, and `DARWIN_LINKER` at `ld64.lld`. Configure xcross per
 [its documentation](https://github.com/arxdeus/xcross/tree/v2.1.3) and resolve
 Flutter packages into a dedicated `PUB_CACHE`. With the pinned `objective_c`
 version, run `python3 scripts/prepare-xcross.py "$PUB_CACHE" "$XCROSS_IOS_SDK"`
 before building the IPA. `XCROSS_IOS_SDK` points at the iPhoneOS SDK configured
 in xcross. The helper validates and adjusts the package's SDK lookup in that cache.
+Set up the SDK with the same Swift toolchain used for subsequent builds. Run
+`xcross flutter precache --mode release` to download the matching Flutter engine
+and iOS AOT compiler before an offline build.
 
 After building the relevant native library, package the app from the repository root.
 
@@ -91,6 +100,7 @@ python3 scripts/build-release.py windows --out .local/release
 Android release builds use the `warpscout-x` alias in a PKCS#12 keystore.
 Provide its path in `WARPSCOUT_ANDROID_KEYSTORE` and its password in
 `WARPSCOUT_ANDROID_STORE_PASSWORD` through the local shell or a secret store.
+Use the same signing key for updates.
 Sign the iOS IPA with your sideloading client when installing it.
 
 ## Versioning

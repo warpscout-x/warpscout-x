@@ -1,7 +1,8 @@
 # Contributing
 
 Run the following checks before opening a pull request. Build the Linux Go
-library first so the Flutter tests can load it.
+library first so the Flutter tests can load it. Run the commands from the
+repository root in a Linux environment with local loopback available.
 
 ```sh
 flutter pub get --enforce-lockfile
