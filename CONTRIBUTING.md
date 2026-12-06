@@ -1,15 +1,21 @@
 # Contributing
 
-Run the Go checks from the repository root before opening a pull request.
+Run the following checks before opening a pull request. Build the Linux Go
+library first so the Flutter tests can load it.
 
 ```sh
+flutter pub get --enforce-lockfile
+sh scripts/build-go-shared.sh linux-x64
+dart format --output=none --set-exit-if-changed lib hook test
+flutter analyze --no-pub
+flutter test --no-pub
 go -C core/warp test -mod=readonly -race ./...
 go -C core/warp vet -mod=readonly ./...
 ```
 
-The network tests use local fixtures. Use synthetic data for new fixtures. Keep WARP account
-data, exported profiles, signing materials, and generated build outputs out of commits.
-For Swift or packaging changes, follow the [README build instructions](README.md#build-on-linux)
-and describe the checks you ran, including any device checks.
+The network tests use local fixtures. Use synthetic data for new fixtures.
+Keep WARP account data, exported profiles, signing materials and generated
+outputs out of commits. Follow the [build instructions](README.md#build-from-source)
+for platform changes and report the device checks you ran.
 
-Report security issues through the process in [SECURITY.md](SECURITY.md).
+Report security issues through [SECURITY.md](SECURITY.md).

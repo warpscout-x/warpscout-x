@@ -1,0 +1,21 @@
+name: warpscout_x
+description: Cloudflare WARP endpoint diagnostics and profile export.
+publish_to: none
+version: 2.0.0+8
+environment:
+  sdk: ^3.13.5
+dependencies:
+  flutter:
+    sdk: flutter
+  ffi: 2.2.0
+  hooks: 2.2.0
+  code_assets: 2.2.0
+  file_selector: ^1.1.0
+  path_provider: ^2.1.6
+  share_plus: ^13.3.1
+  url_launcher: ^6.3.3
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

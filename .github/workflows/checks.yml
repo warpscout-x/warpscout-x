@@ -23,3 +23,34 @@ jobs:
           cache: false
       - run: go -C core/warp vet -mod=readonly ./...
       - run: go -C core/warp test -mod=readonly -race -timeout=60s ./...
+
+  flutter:
+    name: Flutter checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FLUTTER_SUPPRESS_ANALYTICS: 'true'
+      DART_SUPPRESS_ANALYTICS: 'true'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: core/warp/go.mod
+          cache: false
+      - name: Install Flutter
+        run: |
+          cd "$RUNNER_TEMP"
+          curl --fail --silent --show-error --retry 3 --output flutter.tar.xz \
+            https://storage.googleapis.com/flutter_infra_release/releases/stable/linux/flutter_linux_3.47.6-stable.tar.xz
+          echo 'f1631b9c2c8b3529323db412b0d1beacf4a748f8783b0d7cf599a8fd5f461675  flutter.tar.xz' | sha256sum --check
+          tar -xf flutter.tar.xz
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Resolve dependencies and build the Linux FFI library
+        run: |
+          flutter pub get --enforce-lockfile
+          sh scripts/build-go-shared.sh linux-x64
+      - run: dart format --output=none --set-exit-if-changed lib hook test
+      - run: flutter analyze --no-pub
+      - run: flutter test --no-pub

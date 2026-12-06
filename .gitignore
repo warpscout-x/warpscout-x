@@ -36,3 +36,15 @@ xcuserdata/
 warpscout-account*.json
 /docs/
 AGENTS.md
+.dart_tool/
+.flutter-plugins-dependencies
+.pub/
+*.iml
+*.apk
+*.aab
+/build/
+/coverage/
+/native/android-arm64/
+/native/ios/
+/native/linux-x64/
+/native/windows-x64/
