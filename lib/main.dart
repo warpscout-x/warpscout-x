@@ -5,6 +5,7 @@ import 'account_store.dart';
 import 'core.dart' as core;
 import 'profile_io.dart';
 import 'scout.dart';
+import 'scout_theme.dart';
 
 void main() => runApp(const WarpScout());
 
@@ -21,26 +22,32 @@ class WarpScout extends StatelessWidget {
   Widget build(BuildContext context) => MaterialApp(
     title: 'WarpScout-X',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(colorSchemeSeed: const Color(0xff146f80)),
-    darkTheme: ThemeData(
-      colorSchemeSeed: const Color(0xff479eae),
-      brightness: Brightness.dark,
-    ),
+    theme: ScoutTheme.build(Brightness.light),
+    darkTheme: ScoutTheme.build(Brightness.dark),
     home: ScoutPage(accountStore: accountStore),
   );
 }
 
 class ScoutPage extends StatefulWidget {
-  const ScoutPage({super.key, required this.accountStore});
+  const ScoutPage({super.key, required this.accountStore, this.createScout});
 
   final AccountStore accountStore;
+  final Scout Function()? createScout;
 
   @override
   State<ScoutPage> createState() => _ScoutPageState();
 }
 
 class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
-  late final scout = Scout(storage: widget.accountStore);
+  late final scout =
+      widget.createScout?.call() ?? Scout(storage: widget.accountStore);
+  int _destination = 0;
+
+  void _select(int destination) {
+    if (_destination == destination) return;
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() => _destination = destination);
+  }
 
   @override
   void initState() {
@@ -336,56 +343,34 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _progress() {
-    final result = scout.scan;
-    return Panel(
-      title: 'Scan',
-      children: [
-        if (scout.busy)
-          OutlinedButton(onPressed: scout.cancel, child: const Text('Cancel'))
-        else
-          FilledButton.icon(
-            onPressed: scout.hasAccount ? scout.startScan : null,
-            icon: const Icon(Icons.radar),
-            label: const Text('Start scan'),
-          ),
-        if (result != null) ...[
-          if (!result.flag('done') &&
-              result.number('port_checks_complete') <
-                  result.number('port_checks_total'))
-            _progressLine(
-              'Discovering UDP ports',
-              result.number('port_checks_complete'),
-              result.number('port_checks_total'),
-            ),
-          _progressLine(
-            'Endpoints checked',
-            result.number('complete'),
-            result.number('total'),
-          ),
-          Text(
-            "${result.working.length} working shown · ${result.number('failed')} failed · ${result.number('torn')} torn down",
-          ),
-          if (result.number('complete') > result.rows.length)
-            Text(
-              '${result.number('complete') - result.rows.length} hidden by filters',
-            ),
-          if (result.number('speed_total') > 0)
-            _progressLine(
-              'Speed tested',
-              result.number('speed_complete'),
-              result.number('speed_total'),
-            )
-          else if (result.flag('speed_enabled') &&
-              result.flag('done') &&
-              !result.flag('canceled'))
-            const Text('No eligible endpoints for the speed test.'),
-        ],
-        if (scout.message != null)
-          Semantics(liveRegion: true, child: Text(scout.message!)),
-      ],
-    );
-  }
+  Widget _progress(ScanResult result) => Panel(
+    title: 'Scan progress',
+    children: [
+      if (!result.flag('done') &&
+          result.number('port_checks_complete') <
+              result.number('port_checks_total'))
+        _progressLine(
+          'Discovering UDP ports',
+          result.number('port_checks_complete'),
+          result.number('port_checks_total'),
+        ),
+      _progressLine(
+        'Endpoints checked',
+        result.number('complete'),
+        result.number('total'),
+      ),
+      if (result.number('speed_total') > 0)
+        _progressLine(
+          'Speed tested',
+          result.number('speed_complete'),
+          result.number('speed_total'),
+        )
+      else if (result.flag('speed_enabled') &&
+          result.flag('done') &&
+          !result.flag('canceled'))
+        const Text('No eligible endpoints for the speed test.'),
+    ],
+  );
 
   Widget _progressLine(String label, int count, int total) => Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -441,40 +426,83 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
       row['city'],
       row['colo_country'],
     ].whereType<String>().where((s) => s.isNotEmpty).join(', ');
-    return ListTile(
-      contentPadding: EdgeInsets.zero,
-      title: Text(endpoint),
-      subtitle: Text(
-        [
-          "Node ${row['colo'] ?? 'Unknown'}${location.isEmpty ? '' : ' · $location'}",
-          "Reported exit region: ${row['exit'] ?? 'Unknown'}",
-          "Tunnel RTT ${_metric(row['rtt_ms'], ' ms', 1)} · Loss ${_metric(row['loss_pct'], '%', 0)}",
-          if (row['speed_mbps'] != null)
-            "Download ${_metric(row['speed_mbps'], ' Mbps', 1)}",
-          if (row['speed_mbps'] == null && row['speed_attempted'] == true)
-            'Download speed unavailable',
-        ].join('\n'),
-      ),
-      trailing: row['config'] is String
-          ? Builder(
-              builder: (context) => IconButton(
-                tooltip: 'Export profile for $endpoint',
-                onPressed: () async {
-                  final origin = _shareOrigin(context);
-                  try {
-                    await exportProfile(
-                      endpoint,
-                      row['config'] as String,
-                      origin,
-                    );
-                  } catch (_) {
-                    scout.report('Could not export the profile.');
-                  }
-                },
-                icon: const Icon(Icons.ios_share),
-              ),
-            )
-          : null,
+    return Builder(
+      builder: (context) {
+        final theme = Theme.of(context);
+        final muted = theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        );
+        return Card(
+          color: theme.colorScheme.surfaceContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(ScoutTheme.space),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Wrap(
+                  spacing: ScoutTheme.space,
+                  runSpacing: 4,
+                  children: [
+                    Text(endpoint, style: theme.textTheme.titleMedium),
+                    Text(
+                      'Passed',
+                      style: muted?.copyWith(
+                        color: ScoutTheme.success(context),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  "Node ${row['colo'] ?? 'Unknown'}${location.isEmpty ? '' : ' · $location'}",
+                  style: muted,
+                ),
+                Text(
+                  "Reported exit region: ${row['exit'] ?? 'Unknown'}",
+                  style: muted,
+                ),
+                const SizedBox(height: ScoutTheme.space),
+                Wrap(
+                  spacing: ScoutTheme.inset,
+                  runSpacing: 8,
+                  children: [
+                    _Metric('Tunnel RTT', _metric(row['rtt_ms'], ' ms', 1)),
+                    _Metric('Loss', _metric(row['loss_pct'], '%', 0)),
+                    if (row['speed_mbps'] != null ||
+                        row['speed_attempted'] == true)
+                      _Metric(
+                        'Download',
+                        _metric(row['speed_mbps'], ' Mbps', 1),
+                      ),
+                  ],
+                ),
+                if (row['config'] is String)
+                  Builder(
+                    builder: (context) => Tooltip(
+                      message: 'Export profile for $endpoint',
+                      child: TextButton.icon(
+                        onPressed: () async {
+                          final origin = _shareOrigin(context);
+                          try {
+                            await exportProfile(
+                              endpoint,
+                              row['config'] as String,
+                              origin,
+                            );
+                          } catch (_) {
+                            scout.report('Could not export the profile.');
+                          }
+                        },
+                        icon: const Icon(Icons.ios_share, size: 18),
+                        label: const Text('Export profile'),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -521,60 +549,354 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
     ),
   );
 
-  @override
-  Widget build(BuildContext context) => ListenableBuilder(
-    listenable: scout,
-    builder: (context, _) => Scaffold(
-      appBar: AppBar(
-        title: const Text('WarpScout-X'),
-        actions: [
-          IconButton(
-            onPressed: _about,
-            icon: const Icon(Icons.info_outline),
-            tooltip: 'About WarpScout-X',
+  void _openPanel(String title, List<Widget> Function() content) {
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (context) => Scaffold(
+          appBar: AppBar(title: Text(title)),
+          body: SafeArea(
+            top: false,
+            child: ListenableBuilder(
+              listenable: scout,
+              builder: (context, _) => _page(content()),
+            ),
           ),
-        ],
-      ),
-      body: SafeArea(
-        child: LayoutBuilder(
-          builder: (context, constraints) {
-            final result = scout.scan;
-            final controls = [_account(), _settings()];
-            final output = [
-              _progress(),
-              _filters(),
-              if (result != null) _results(result),
-            ];
-            if (constraints.maxWidth >= 880) {
-              return Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: 350,
-                    child: ListView(
-                      padding: const EdgeInsets.all(14),
-                      children: controls,
-                    ),
-                  ),
-                  const VerticalDivider(width: 1),
-                  Expanded(
-                    child: ListView(
-                      padding: const EdgeInsets.all(14),
-                      children: output,
-                    ),
-                  ),
-                ],
-              );
-            }
-            return ListView(
-              padding: const EdgeInsets.all(12),
-              children: [...controls, ...output],
-            );
-          },
         ),
+      ),
+    );
+  }
+
+  Widget _page(List<Widget> children, {double maxWidth = 740}) => Center(
+    child: ConstrainedBox(
+      constraints: BoxConstraints(maxWidth: maxWidth),
+      child: ListView(
+        primary: false,
+        padding: const EdgeInsets.fromLTRB(
+          ScoutTheme.inset,
+          4,
+          ScoutTheme.inset,
+          ScoutTheme.inset,
+        ),
+        children: children,
       ),
     ),
   );
+
+  Widget _message(String message) => Semantics(
+    liveRegion: true,
+    child: Card(
+      child: Padding(
+        padding: const EdgeInsets.all(ScoutTheme.space),
+        child: Text(message),
+      ),
+    ),
+  );
+
+  Widget _actionRow({
+    required IconData icon,
+    required String title,
+    String? subtitle,
+    required VoidCallback onTap,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: ScoutTheme.space),
+    child: Card(
+      clipBehavior: Clip.antiAlias,
+      child: ListTile(
+        leading: Icon(icon),
+        title: Text(title),
+        subtitle: subtitle == null ? null : Text(subtitle),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onTap,
+      ),
+    ),
+  );
+
+  Widget _scanAction() => scout.busy
+      ? OutlinedButton.icon(
+          onPressed: scout.cancel,
+          icon: const Icon(Icons.stop_circle_outlined),
+          label: const Text('Cancel'),
+        )
+      : FilledButton.icon(
+          onPressed: scout.hasAccount ? scout.startScan : null,
+          icon: const Icon(Icons.radar),
+          label: const Text('Start scan'),
+        );
+
+  Widget _scanner(ScanResult? result) => _page([
+    _SectionHeading(
+      title: scout.busy && result != null ? 'Scanning' : 'Endpoint scanner',
+      subtitle: 'AmneziaWG · IPv4',
+    ),
+    if (scout.busy) ...[
+      _scanAction(),
+      const SizedBox(height: ScoutTheme.space),
+      if (result != null && !result.flag('done')) ...[
+        _progress(result),
+        _stats(result),
+        _actionRow(
+          icon: Icons.insights_outlined,
+          title: 'View partial results',
+          onTap: () => _select(1),
+        ),
+      ],
+    ] else ...[
+      _actionRow(
+        icon: Icons.person_outline,
+        title: 'WARP account',
+        subtitle: scout.hasAccount
+            ? scout.saved
+                  ? 'Saved on this device'
+                  : 'Loaded for this session'
+            : 'Create or import an account',
+        onTap: () => _openPanel(
+          'WARP account',
+          () => [
+            _account(),
+            if (scout.busy) _scanAction(),
+            if (scout.message case final message?) _message(message),
+          ],
+        ),
+      ),
+      Panel(
+        title: 'Scan plan',
+        children: [
+          _Metric('Endpoints', '${scout.count}'),
+          Text(
+            '${scout.workers} workers · ${scout.timeout} s per attempt · '
+            '${scout.port == 0 ? 'Auto UDP port' : 'UDP port ${scout.port}'}',
+          ),
+          Text(
+            'RTT and loss ${scout.durability ? 'on' : 'off'} · '
+            'Download speed ${scout.measureSpeed ? 'on' : 'off'}',
+          ),
+        ],
+      ),
+      _scanAction(),
+      const SizedBox(height: ScoutTheme.space),
+      _actionRow(
+        icon: Icons.tune,
+        title: 'Scan settings',
+        onTap: () => _openPanel('Scan settings', () => [_settings()]),
+      ),
+      if (result != null) ...[
+        _actionRow(
+          icon: Icons.insights_outlined,
+          title: 'Last scan',
+          subtitle:
+              "${result.number('complete')} of ${result.number('total')} checked",
+          onTap: () => _select(1),
+        ),
+        _progress(result),
+      ],
+    ],
+    if (scout.message case final message?) _message(message),
+  ]);
+
+  Widget _stats(ScanResult result) => LayoutBuilder(
+    builder: (context, constraints) {
+      final columns = switch (constraints.maxWidth) {
+        >= 720 => 4,
+        >= 220 => 2,
+        _ => 1,
+      };
+      final width =
+          (constraints.maxWidth - (columns - 1) * ScoutTheme.space) / columns;
+      return Padding(
+        padding: const EdgeInsets.only(bottom: ScoutTheme.space),
+        child: Wrap(
+          spacing: ScoutTheme.space,
+          runSpacing: ScoutTheme.space,
+          children: [
+            for (final (label, value) in [
+              ('Checked', result.number('complete')),
+              ('Passed', result.number('working')),
+              ('Failed', result.number('failed')),
+              (
+                'Hidden by filters',
+                result.number('complete') - result.rows.length,
+              ),
+            ])
+              SizedBox(
+                width: width,
+                child: Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(ScoutTheme.space),
+                    child: _Metric(label, '$value'),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+
+  Widget _resultPage(ScanResult? result) => _page([
+    _SectionHeading(
+      title: 'Scan results',
+      subtitle: result == null
+          ? null
+          : "${result.number('complete')} of ${result.number('total')} checked"
+                "${result.flag('canceled')
+                    ? ' · Canceled'
+                    : result.flag('done')
+                    ? ' · Complete'
+                    : ' · In progress'}",
+    ),
+    if (scout.busy) ...[
+      _scanAction(),
+      const SizedBox(height: ScoutTheme.space),
+    ],
+    if (scout.message case final message?) ...[
+      _message(message),
+      const SizedBox(height: ScoutTheme.space),
+    ],
+    if (result != null) _stats(result),
+    _actionRow(
+      icon: Icons.filter_list,
+      title: 'Results filters',
+      subtitle: ScanOrder.values.byName(scout.filters['sort'] as String).label,
+      onTap: () => _openPanel('Results filters', () => [_filters()]),
+    ),
+    if (result == null)
+      const Panel(
+        title: 'Working endpoints',
+        children: [Text('Results will appear after the scan starts.')],
+      )
+    else ...[
+      if (result.number('torn') > 0) Text("${result.number('torn')} torn down"),
+      _results(result),
+    ],
+  ], maxWidth: 1000);
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final wide = constraints.maxWidth >= ScoutTheme.wideLayout;
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('WarpScout-X'),
+          actions: [
+            IconButton(
+              onPressed: _about,
+              icon: const Icon(Icons.info_outline),
+              tooltip: 'About WarpScout-X',
+            ),
+          ],
+        ),
+        bottomNavigationBar: wide
+            ? null
+            : NavigationBar(
+                selectedIndex: _destination,
+                onDestinationSelected: _select,
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.radar),
+                    label: 'Scanner',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.insights_outlined),
+                    label: 'Results',
+                  ),
+                ],
+              ),
+        body: SafeArea(
+          top: false,
+          child: Row(
+            children: [
+              if (wide)
+                NavigationRail(
+                  selectedIndex: _destination,
+                  onDestinationSelected: _select,
+                  labelType: NavigationRailLabelType.all,
+                  scrollable: true,
+                  destinations: const [
+                    NavigationRailDestination(
+                      icon: Icon(Icons.radar),
+                      label: Text('Scanner'),
+                    ),
+                    NavigationRailDestination(
+                      icon: Icon(Icons.insights_outlined),
+                      label: Text('Results'),
+                    ),
+                  ],
+                ),
+              Expanded(
+                key: const ValueKey('scout-destinations'),
+                child: ListenableBuilder(
+                  listenable: scout,
+                  builder: (context, _) => IndexedStack(
+                    index: _destination,
+                    sizing: StackFit.expand,
+                    children: [_scanner(scout.scan), _resultPage(scout.scan)],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+}
+
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.title, this.subtitle});
+
+  final String title;
+  final String? subtitle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: ScoutTheme.space),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Semantics(
+            header: true,
+            child: Text(
+              title,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+          if (subtitle case final text?)
+            Text(
+              text,
+              style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _Metric extends StatelessWidget {
+  const _Metric(this.label, this.value);
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(value, style: theme.textTheme.titleLarge),
+        Text(
+          label,
+          style: theme.textTheme.bodySmall?.copyWith(
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class Panel extends StatelessWidget {

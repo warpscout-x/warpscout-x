@@ -48,13 +48,11 @@ Sources tab.
 
 ## Screenshots
 
-| iOS · Scan settings | Android · AmneziaWG settings |
-| --- | --- |
-| [<img src="assets/screenshots/ios-settings.jpg" width="240" alt="WARP account and scan settings with automatic UDP port selection on iOS">](assets/screenshots/ios-settings.jpg) | [<img src="assets/screenshots/android-amneziawg.jpg" width="240" alt="AmneziaWG junk packet and first packet settings on Android">](assets/screenshots/android-amneziawg.jpg) |
+The iOS screenshots show the scanner, progress, and results in Flutter.
 
-| Windows · Scan results | Linux · About |
-| --- | --- |
-| [<img src="assets/screenshots/windows-results.jpg" width="360" alt="Windows layout showing scan settings beside filtered results and download speed">](assets/screenshots/windows-results.jpg) | [<img src="assets/screenshots/linux-about.jpg" width="360" alt="WarpScout-X version and description over the Linux scan interface">](assets/screenshots/linux-about.jpg) |
+| Scanner | Scan progress | Results |
+| --- | --- | --- |
+| [<img src="assets/screenshots/ios-scanner.jpg" width="220" alt="Scan plan, WARP account and scan controls">](assets/screenshots/ios-scanner.jpg) | [<img src="assets/screenshots/ios-scanning.jpg" width="220" alt="Live scan counts, cancellation and access to partial results">](assets/screenshots/ios-scanning.jpg) | [<img src="assets/screenshots/ios-results-2.1.jpg" width="220" alt="Completed scan with endpoint metrics, filters and profile export">](assets/screenshots/ios-results-2.1.jpg) |
 
 [View the full screenshot gallery](https://warpscout-x.github.io/#screenshots).
 
