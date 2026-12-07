@@ -1,9 +1,12 @@
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:warpscout_x/account_store.dart';
 import 'package:warpscout_x/main.dart';
 import 'package:warpscout_x/scout.dart';
 import 'package:warpscout_x/scout_theme.dart';
+import 'package:warpscout_x/settings_store.dart';
 
 void main() {
   testWidgets(
@@ -56,7 +59,12 @@ void main() {
     testWidgets('Opens settings and About on $label', (tester) async {
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(const WarpScout(accountStore: _EmptyStore()));
+      await tester.pumpWidget(
+        const WarpScout(
+          accountStore: _EmptyStore(),
+          settingsStore: _MemorySettings(),
+        ),
+      );
       await tester.pumpAndSettle();
 
       expect(find.text('Start scan'), findsOneWidget);
@@ -109,7 +117,12 @@ void main() {
   testWidgets('A storage failure leaves account actions available', (
     tester,
   ) async {
-    await tester.pumpWidget(const WarpScout(accountStore: _UnavailableStore()));
+    await tester.pumpWidget(
+      const WarpScout(
+        accountStore: _UnavailableStore(),
+        settingsStore: _MemorySettings(),
+      ),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.text('WARP account'));
     await tester.pumpAndSettle();
@@ -134,7 +147,12 @@ void main() {
     dispatcher.textScaleFactorTestValue = 1.5;
     addTearDown(dispatcher.clearPlatformBrightnessTestValue);
     addTearDown(dispatcher.clearTextScaleFactorTestValue);
-    await tester.pumpWidget(const WarpScout(accountStore: _EmptyStore()));
+    await tester.pumpWidget(
+      const WarpScout(
+        accountStore: _EmptyStore(),
+        settingsStore: _MemorySettings(),
+      ),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.text('Results'));
@@ -178,7 +196,19 @@ class _UnavailableStore extends AccountStore {
   Future<Never?> read() async => throw StateError('Storage unavailable');
 }
 
+class _MemorySettings extends SettingsStore {
+  const _MemorySettings();
+
+  @override
+  Future<Uint8List?> read() async => null;
+
+  @override
+  Future<void> write(String data) async {}
+}
+
 class _FixtureScout extends Scout {
+  _FixtureScout() : super(settingsStore: const _MemorySettings());
+
   int starts = 0;
 
   @override

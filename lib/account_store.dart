@@ -5,7 +5,7 @@ import 'package:path_provider/path_provider.dart';
 
 import 'core.dart' as core;
 
-Future<Directory> _accountDirectory() async {
+Future<Directory> applicationDataDirectory() async {
   if (!Platform.isIOS) return getApplicationSupportDirectory();
   final path = core.iosAccountSupportPath();
   if (path == null) {
@@ -17,7 +17,7 @@ Future<Directory> _accountDirectory() async {
 }
 
 class AccountStore {
-  const AccountStore({this.directory = _accountDirectory});
+  const AccountStore({this.directory = applicationDataDirectory});
 
   final Future<Directory> Function() directory;
 

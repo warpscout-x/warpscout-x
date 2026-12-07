@@ -6,27 +6,37 @@ import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 
-Future<Uint8List?> selectAccount() async {
+import 'settings_store.dart';
+
+Future<Uint8List?> selectAccount() => _selectJson('account', 65536);
+
+Future<Uint8List?> selectSettings() =>
+    _selectJson('settings', settingsFileLimit);
+
+Future<Uint8List?> _selectJson(String kind, int limit) async {
   final file = await openFile(
-    acceptedTypeGroups: const [
+    acceptedTypeGroups: [
       XTypeGroup(
-        label: 'WarpScout-X account file',
-        extensions: ['json'],
-        mimeTypes: ['application/json'],
-        uniformTypeIdentifiers: ['public.json'],
+        label: 'WarpScout-X $kind file',
+        extensions: const ['json'],
+        mimeTypes: const ['application/json'],
+        uniformTypeIdentifiers: const ['public.json'],
       ),
     ],
   );
   if (file == null) return null;
-  return readAccountFile(file);
+  return _readJson(file, kind, limit);
 }
 
-Future<Uint8List> readAccountFile(XFile file) async {
+Future<Uint8List> readAccountFile(XFile file) =>
+    _readJson(file, 'account', 65536);
+
+Future<Uint8List> _readJson(XFile file, String kind, int limit) async {
   final result = BytesBuilder();
   // Android's picker returns an in-memory XFile whose end offset must be in range.
   await for (final chunk in file.openRead()) {
-    if (result.length + chunk.length > 65536) {
-      throw const FormatException('The account file must be at most 64 KiB.');
+    if (result.length + chunk.length > limit) {
+      throw FormatException('The $kind file must be at most 64 KiB.');
     }
     result.add(chunk);
   }
@@ -47,6 +57,9 @@ Future<bool> exportProfile(String endpoint, String config, Rect? origin) {
 
 Future<bool> exportAccount(String data, Rect? origin) =>
     _exportFile('warpscout-account.json', data, 'application/json', origin);
+
+Future<bool> exportSettings(String data, Rect? origin) =>
+    _exportFile('warpscout-settings.json', data, 'application/json', origin);
 
 Future<bool> _exportFile(
   String name,

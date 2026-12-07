@@ -27,6 +27,10 @@ Open **AmneziaWG settings** to adjust `Jc`, `Jmin`, `Jmax` and the optional firs
 Applying edits affects the next scan. Existing results keep the values used to validate
 their endpoints, including in the exported profiles.
 
+Scan settings, result filters, and sort order are saved on this device. Open **Scan settings →
+Manage settings** to import or export them as a JSON file or restore the defaults. The export
+contains only settings. Resetting them leaves the WARP account intact.
+
 ## Installation
 
 Download the package for your platform from
@@ -48,11 +52,15 @@ Sources tab.
 
 ## Screenshots
 
-The iOS screenshots show the scanner, progress, and results in Flutter.
+The iOS screenshots show the scanner, progress, results, and settings in Flutter.
 
-| Scanner | Scan progress | Results |
-| --- | --- | --- |
-| [<img src="assets/screenshots/ios-scanner.jpg" width="220" alt="Scan plan, WARP account and scan controls">](assets/screenshots/ios-scanner.jpg) | [<img src="assets/screenshots/ios-scanning.jpg" width="220" alt="Live scan counts, cancellation and access to partial results">](assets/screenshots/ios-scanning.jpg) | [<img src="assets/screenshots/ios-results-2.1.jpg" width="220" alt="Completed scan with endpoint metrics, filters and profile export">](assets/screenshots/ios-results-2.1.jpg) |
+| Scanner | Scan progress |
+| --- | --- |
+| [<img src="assets/screenshots/ios-scanner.jpg" width="220" alt="Scan plan, WARP account and scan controls">](assets/screenshots/ios-scanner.jpg) | [<img src="assets/screenshots/ios-scanning.jpg" width="220" alt="Live scan counts, cancellation and access to partial results">](assets/screenshots/ios-scanning.jpg) |
+
+| Results | Scan settings |
+| --- | --- |
+| [<img src="assets/screenshots/ios-results-2.1.jpg" width="220" alt="Completed scan with endpoint metrics, filters and profile export">](assets/screenshots/ios-results-2.1.jpg) | [<img src="assets/screenshots/ios-settings-2.2.jpg" width="220" alt="Scan settings with import, export, and reset controls">](assets/screenshots/ios-settings-2.2.jpg) |
 
 [View the full screenshot gallery](https://warpscout-x.github.io/#screenshots).
 

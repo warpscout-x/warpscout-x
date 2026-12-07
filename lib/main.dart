@@ -6,6 +6,7 @@ import 'core.dart' as core;
 import 'profile_io.dart';
 import 'scout.dart';
 import 'scout_theme.dart';
+import 'settings_store.dart';
 
 void main() => runApp(const WarpScout());
 
@@ -14,9 +15,14 @@ const _version = String.fromEnvironment('WARP_APP_VERSION');
 const _build = String.fromEnvironment('WARP_APP_BUILD');
 
 class WarpScout extends StatelessWidget {
-  const WarpScout({super.key, this.accountStore = const AccountStore()});
+  const WarpScout({
+    super.key,
+    this.accountStore = const AccountStore(),
+    this.settingsStore = const SettingsStore(),
+  });
 
   final AccountStore accountStore;
+  final SettingsStore settingsStore;
 
   @override
   Widget build(BuildContext context) => MaterialApp(
@@ -24,7 +30,11 @@ class WarpScout extends StatelessWidget {
     debugShowCheckedModeBanner: false,
     theme: ScoutTheme.build(Brightness.light),
     darkTheme: ScoutTheme.build(Brightness.dark),
-    home: ScoutPage(accountStore: accountStore),
+    home: ScoutPage(
+      accountStore: accountStore,
+      createScout: () =>
+          Scout(storage: accountStore, settingsStore: settingsStore),
+    ),
   );
 }
 
@@ -53,7 +63,7 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    scout.restore();
+    scout.initialize();
   }
 
   @override
@@ -135,7 +145,8 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
     final settings = await Navigator.of(context).push<AwgSettings>(
       MaterialPageRoute(builder: (_) => AwgPage(initial: scout.awg)),
     );
-    if (mounted && settings != null) scout.change(() => scout.awg = settings);
+    if (mounted && settings != null)
+      scout.changeSettings(() => scout.awg = settings);
   }
 
   Widget _account() => Panel(
@@ -212,15 +223,90 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
     ],
   );
 
+  void _settingsFeedback(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  Future<void> _importSettings() async {
+    try {
+      final bytes = await selectSettings();
+      if (!mounted || bytes == null) return;
+      if (!await _confirm('Replace the current scan settings?', 'Import') ||
+          !mounted ||
+          scout.busy)
+        return;
+      final saved = await scout.replaceSettings(bytes);
+      _settingsFeedback(
+        saved ? 'Settings imported.' : 'Settings imported for this session.',
+      );
+    } on UnsupportedSettingsVersion {
+      _settingsFeedback('This settings file uses an unsupported version.');
+    } on FormatException catch (error) {
+      _settingsFeedback(error.message);
+    } catch (_) {
+      _settingsFeedback('Could not import the selected settings file.');
+    }
+  }
+
+  Future<void> _exportSettings(BuildContext anchor) async {
+    try {
+      if (await exportSettings(scout.settingsData(), _shareOrigin(anchor))) {
+        _settingsFeedback('Settings exported.');
+      }
+    } catch (_) {
+      _settingsFeedback('Could not export settings.');
+    }
+  }
+
+  Future<void> _resetSettings() async {
+    if (!await _confirm('Reset scan settings and result filters?', 'Reset') ||
+        !mounted ||
+        scout.busy)
+      return;
+    final saved = await scout.replaceSettings();
+    _settingsFeedback(
+      saved
+          ? 'Default settings restored.'
+          : 'Defaults restored for this session.',
+    );
+  }
+
+  Widget _settingsFiles() => Panel(
+    title: 'Manage settings',
+    children: [
+      if (scout.settingsMessage case final message?) _message(message),
+      OutlinedButton(
+        onPressed: scout.busy || !scout.settingsReady ? null : _importSettings,
+        child: const Text('Import settings'),
+      ),
+      Builder(
+        builder: (context) => OutlinedButton(
+          onPressed: scout.settingsReady
+              ? () => _exportSettings(context)
+              : null,
+          child: const Text('Export settings'),
+        ),
+      ),
+      TextButton(
+        onPressed: scout.busy || !scout.settingsReady ? null : _resetSettings,
+        child: const Text('Reset settings'),
+      ),
+    ],
+  );
+
   Widget _settings() => Panel(
     title: 'Scan settings',
     children: [
       const Text('AmneziaWG · IPv4'),
       DropdownButtonFormField<int>(
         isExpanded: true,
+        key: ValueKey(scout.settingsRevision),
         initialValue: scout.port,
         decoration: const InputDecoration(labelText: 'UDP port'),
-        items: const [0, 2408, 500, 1701, 4500].map((port) {
+        items: scanPorts.map((port) {
           return DropdownMenuItem(
             value: port,
             child: Text(port == 0 ? 'Auto' : '$port'),
@@ -228,21 +314,27 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
         }).toList(),
         onChanged: scout.busy
             ? null
-            : (value) => scout.change(() => scout.port = value!),
+            : (value) => scout.changeSettings(() => scout.port = value!),
       ),
-      _stepper('Endpoints', scout.count, 1, 24, (value) => scout.count = value),
+      _stepper(
+        'Endpoints',
+        scout.count,
+        1,
+        endpointLimit,
+        (value) => scout.count = value,
+      ),
       _stepper(
         'Workers',
         scout.workers,
         1,
-        3,
+        workerLimit,
         (value) => scout.workers = value,
       ),
       _stepper(
         'Timeout per attempt',
         scout.timeout,
-        8,
-        30,
+        minimumTimeout,
+        maximumTimeout,
         (value) => scout.timeout = value,
         unit: ' s',
       ),
@@ -259,7 +351,7 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
         value: scout.durability,
         onChanged: scout.busy
             ? null
-            : (value) => scout.change(() => scout.durability = value),
+            : (value) => scout.changeSettings(() => scout.durability = value),
       ),
       SwitchListTile(
         contentPadding: EdgeInsets.zero,
@@ -270,7 +362,7 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
         value: scout.measureSpeed,
         onChanged: scout.busy
             ? null
-            : (value) => scout.change(() => scout.measureSpeed = value),
+            : (value) => scout.changeSettings(() => scout.measureSpeed = value),
       ),
     ],
   );
@@ -289,21 +381,21 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
         tooltip: 'Decrease $label',
         onPressed: scout.busy || value <= min
             ? null
-            : () => scout.change(() => assign(value - 1)),
+            : () => scout.changeSettings(() => assign(value - 1)),
         icon: const Icon(Icons.remove),
       ),
       IconButton(
         tooltip: 'Increase $label',
         onPressed: scout.busy || value >= max
             ? null
-            : () => scout.change(() => assign(value + 1)),
+            : () => scout.changeSettings(() => assign(value + 1)),
         icon: const Icon(Icons.add),
       ),
     ],
   );
 
   Widget _filters() {
-    final enabled = !scout.busy || !scout.measureSpeed;
+    final enabled = scout.settingsReady && (!scout.busy || !scout.measureSpeed);
     return Panel(
       title: 'Results filters',
       children: [
@@ -314,14 +406,17 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
           ('excludeExit', 'Exclude exit countries'),
         ])
           TextFormField(
+            key: ValueKey((key, scout.settingsRevision)),
             initialValue: scout.filters[key] as String,
-            decoration: InputDecoration(labelText: label),
+            maxLength: 1024,
+            decoration: InputDecoration(labelText: label, counterText: ''),
             autocorrect: false,
             enabled: enabled,
             onChanged: (value) => scout.setFilter(key, value),
           ),
         DropdownButtonFormField<ScanOrder>(
           isExpanded: true,
+          key: ValueKey(scout.settingsRevision),
           initialValue: ScanOrder.values.byName(
             scout.filters['sort'] as String,
           ),
@@ -618,7 +713,9 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
           label: const Text('Cancel'),
         )
       : FilledButton.icon(
-          onPressed: scout.hasAccount ? scout.startScan : null,
+          onPressed: scout.hasAccount && scout.settingsReady
+              ? scout.startScan
+              : null,
           icon: const Icon(Icons.radar),
           label: const Text('Start scan'),
         );
@@ -677,7 +774,8 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
       _actionRow(
         icon: Icons.tune,
         title: 'Scan settings',
-        onTap: () => _openPanel('Scan settings', () => [_settings()]),
+        onTap: () =>
+            _openPanel('Scan settings', () => [_settings(), _settingsFiles()]),
       ),
       if (result != null) ...[
         _actionRow(
@@ -690,6 +788,7 @@ class _ScoutPageState extends State<ScoutPage> with WidgetsBindingObserver {
         _progress(result),
       ],
     ],
+    if (scout.settingsMessage case final message?) _message(message),
     if (scout.message case final message?) _message(message),
   ]);
 

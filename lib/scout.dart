@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import 'account_store.dart';
 import 'core.dart' as core;
+import 'settings_store.dart';
 
 enum ScanOrder {
   quality('Loss, then tunnel RTT'),
@@ -56,19 +57,18 @@ class ScanResult {
 }
 
 class Scout extends ChangeNotifier {
-  Scout({AccountStore storage = const AccountStore()}) : _storage = storage;
+  Scout({
+    AccountStore storage = const AccountStore(),
+    SettingsStore settingsStore = const SettingsStore(),
+  }) : _storage = storage,
+       _settingsStore = settingsStore;
 
   final AccountStore _storage;
+  final SettingsStore _settingsStore;
 
   int count = 12, workers = 2, timeout = 15, port = 0;
   bool durability = true, measureSpeed = false;
-  final filters = <String, Object>{
-    'includeNodes': '',
-    'excludeNodes': 'DME',
-    'includeExit': '',
-    'excludeExit': '',
-    'sort': ScanOrder.quality.name,
-  };
+  final filters = <String, Object>{...defaultFilters};
   AwgSettings awg = const AwgSettings();
   ScanResult? scan;
   String? message;
@@ -76,6 +76,109 @@ class Scout extends ChangeNotifier {
   bool hasAccount = false, saved = false, ready = false, busy = false;
   bool _closed = false;
   Timer? _timer;
+  bool settingsReady = false;
+  bool _protectSettingsFile = false;
+  String? settingsMessage;
+  int settingsRevision = 0;
+  Future<void> _settingsWrites = Future.value();
+
+  Future<void> initialize() async {
+    try {
+      final bytes = await _settingsStore.read();
+      if (bytes != null) {
+        final decoded = decodeSettings(bytes, recover: true);
+        _applySettings(decoded.values);
+        if (decoded.recovered) {
+          settingsMessage =
+              'Some saved settings were invalid and were reset to defaults.';
+        }
+      }
+    } on UnsupportedSettingsVersion {
+      _protectSettingsFile = true;
+      settingsMessage = 'Saved settings use an unsupported version. Defaults are active. Reset or import to replace the saved file.';
+    } on FormatException {
+      _protectSettingsFile = true;
+      settingsMessage = 'The saved settings could not be read. Defaults are active. Reset or import to replace the saved file.';
+    } catch (_) {
+      _protectSettingsFile = true;
+      settingsMessage = 'Could not load saved settings. Defaults are active. Reset or import to save settings again.';
+    }
+    if (_closed) return;
+    change(() => settingsReady = true);
+    await restore();
+  }
+
+  String settingsData() => encodeSettings({
+    'count': count,
+    'workers': workers,
+    'timeout': timeout,
+    'port': port,
+    'durability': durability,
+    'measureSpeed': measureSpeed,
+    'awg': awg.wire,
+    'filters': filters,
+  });
+
+  void _applySettings(Map<String, Object> values) {
+    final packet = values['awg'] as Map<String, Object>;
+    count = values['count'] as int;
+    workers = values['workers'] as int;
+    timeout = values['timeout'] as int;
+    port = values['port'] as int;
+    durability = values['durability'] as bool;
+    measureSpeed = values['measureSpeed'] as bool;
+    awg = AwgSettings(
+      jc: packet['jc'] as int,
+      jmin: packet['jmin'] as int,
+      jmax: packet['jmax'] as int,
+      mode: packet['i1Mode'] as String,
+      packet: packet['i1'] as String,
+    );
+    filters.addAll(values['filters'] as Map<String, Object>);
+    settingsRevision++;
+  }
+
+  Future<void> changeSettings(VoidCallback action) async {
+    if (!settingsReady || _closed) return;
+    change(action);
+    await _saveSettings();
+  }
+
+  Future<bool> replaceSettings([Uint8List? bytes]) async {
+    if (busy || !settingsReady || _closed) return false;
+    final values = bytes == null
+        ? defaultSettings
+        : decodeSettings(bytes).values;
+    change(() {
+      _applySettings(values);
+      _protectSettingsFile = false;
+    });
+    final saved = _saveSettings();
+    if (scan != null) refresh();
+    return saved;
+  }
+
+  Future<bool> _saveSettings() async {
+    if (_protectSettingsFile) return false;
+    final data = settingsData();
+    var succeeded = false;
+    _settingsWrites = _settingsWrites.then((_) async {
+      try {
+        await _settingsStore.write(data);
+        succeeded = true;
+        if (settingsMessage != null && !_protectSettingsFile) {
+          change(() => settingsMessage = null);
+        }
+      } catch (_) {
+        change(
+          () => settingsMessage =
+              'Could not save settings. Changes apply for this session.',
+        );
+      }
+    });
+    await _settingsWrites;
+    return succeeded;
+  }
 
   void change(VoidCallback action) {
     if (_closed) return;
@@ -244,7 +347,8 @@ class Scout extends ChangeNotifier {
   }
 
   void startScan() {
-    if (busy ||
+    if (!settingsReady ||
+        busy ||
         !hasAccount ||
         !_start(
           () => core.startScan(
@@ -287,7 +391,8 @@ class Scout extends ChangeNotifier {
   }
 
   void setFilter(String key, String value) {
-    change(() => filters[key] = value);
+    if (!settingsReady || _closed) return;
+    changeSettings(() => filters[key] = value);
     if (scan != null) refresh();
   }
 
