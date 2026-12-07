@@ -65,13 +65,13 @@ func TestPortFallbackAndManualMode(t *testing.T) {
 		row := checkEndpoint(t.Context(), account{}, scanOptions{timeout: 8}, target, portDiscovery{},
 			func(_ context.Context, _ account, endpoint netip.AddrPort, _, _ bool) probeResult {
 				tried = append(tried, endpoint.Port())
-				return probeResult{Status: "failed", Message: noHandshake}
+				return resultWithIssue("failed", issue("noHandshake", noHandshake))
 			})
 		if port == 0 {
-			if !slices.Equal(tried, scanPorts[:]) || !strings.Contains(row.Message, "any supported UDP port") {
+			if !slices.Equal(tried, scanPorts[:]) || !row.hasIssue("noHandshakeAnyPort") || !strings.Contains(row.Message, "any supported UDP port") {
 				t.Fatal("Auto should try all ports when discovery has no hits")
 			}
-		} else if !slices.Equal(tried, []uint16{port}) || row.Message != noHandshake {
+		} else if !slices.Equal(tried, []uint16{port}) || !row.hasIssue("noHandshake") || row.Message != noHandshake {
 			t.Fatal("manual mode should only try the selected port and keep the original diagnostic")
 		}
 	}
@@ -106,7 +106,7 @@ func TestCancelPortDiscoveryAndFallback(t *testing.T) {
 			if !errors.Is(attempt.Err(), context.Canceled) {
 				t.Fatal("validation attempt did not receive cancellation")
 			}
-			return probeResult{Status: "failed", Message: noHandshake}
+			return resultWithIssue("failed", issue("noHandshake", noHandshake))
 		})
 	if validationCalls != 1 || row.Status != "canceled" {
 		t.Fatalf("validation dispatched %d calls and returned %s after cancellation", validationCalls, row.Status)

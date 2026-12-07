@@ -46,6 +46,7 @@ type account struct {
 type probeResult struct {
 	Status    string   `json:"status"`
 	Message   string   `json:"message"`
+	Issue     *uiIssue `json:"issue,omitempty"`
 	Handshake bool     `json:"handshake"`
 	Exit      string   `json:"exit,omitempty"`
 	Colo      string   `json:"colo,omitempty"`
@@ -61,7 +62,7 @@ func validateAccount(a account) (account, error) {
 	for _, key := range []*string{&a.PrivateKey, &a.PeerKey} {
 		raw, err := base64.StdEncoding.Strict().DecodeString(*key)
 		if err != nil || len(raw) != 32 || [32]byte(raw) == [32]byte{} {
-			return account{}, errors.New("Account must contain valid WireGuard keys.")
+			return account{}, issue("invalidAccountKeys", "Account must contain valid WireGuard keys.")
 		}
 		*key = base64.StdEncoding.EncodeToString(raw)
 	}
@@ -70,7 +71,7 @@ func validateAccount(a account) (account, error) {
 	}
 	address, err := netip.ParseAddr(a.IPv4)
 	if err != nil || !address.Is4() || !address.IsGlobalUnicast() {
-		return account{}, errors.New("Account must contain a usable IPv4 address.")
+		return account{}, issue("invalidAccountAddress", "Account must contain a usable IPv4 address.")
 	}
 	a.IPv4 = address.String()
 	return a, nil
@@ -85,7 +86,7 @@ func allowedEndpoint(value string) (netip.AddrPort, error) {
 			}
 		}
 	}
-	return netip.AddrPort{}, errors.New("Enter an IPv4 WARP endpoint from the upstream pools on port 2408, 500, 1701 or 4500.")
+	return netip.AddrPort{}, issue("invalidEndpoint", "Enter an IPv4 WARP endpoint from the upstream pools on port 2408, 500, 1701 or 4500.")
 }
 
 func renderProfile(a account, endpoint netip.AddrPort, awg awgSettings) string {
@@ -120,18 +121,18 @@ func (awg awgSettings) runProbe(ctx context.Context, a account, endpoint netip.A
 	started := time.Now()
 	defer func() { result.ElapsedMS = time.Since(started).Milliseconds() }()
 	if errors.Is(ctx.Err(), context.Canceled) {
-		return probeResult{Status: "canceled", Message: "Probe canceled."}
+		return resultWithIssue("canceled", issue("probeCanceled", "Probe canceled."))
 	}
 	if negative {
 		key, err := ecdh.X25519().GenerateKey(rand.Reader)
 		if err != nil {
-			return probeResult{Status: "failed", Message: "Could not create the negative-control key."}
+			return resultWithIssue("failed", issue("controlKeyCreation", "Could not create the negative-control key."))
 		}
 		a.PrivateKey = base64.StdEncoding.EncodeToString(key.Bytes())
 	}
 	dev, stack, err := openTunnel(a, endpoint, awg)
 	if err != nil {
-		return probeResult{Status: "failed", Message: err.Error()}
+		return resultWithIssue("failed", err)
 	}
 	defer dev.Close()
 
@@ -139,16 +140,18 @@ func (awg awgSettings) runProbe(ctx context.Context, a account, endpoint netip.A
 	handshake := waitHandshake(handshakeCtx, dev)
 	finishHandshake()
 	if errors.Is(ctx.Err(), context.Canceled) {
-		return probeResult{Status: "canceled", Message: "Probe canceled."}
+		return resultWithIssue("canceled", issue("probeCanceled", "Probe canceled."))
 	}
 	if !handshake {
 		if negative {
-			return probeResult{Status: "negative-blocked", Message: "Negative control: no handshake before the deadline."}
+			return resultWithIssue("negative-blocked", issue("controlNoHandshake", "Negative control: no handshake before the deadline."))
 		}
-		return probeResult{Status: "failed", Message: noHandshake}
+		return resultWithIssue("failed", issue("noHandshake", noHandshake))
 	}
 	if negative {
-		return probeResult{Status: "failed", Handshake: true, Message: "Unexpected handshake in the negative control."}
+		result := resultWithIssue("failed", issue("controlHandshake", "Unexpected handshake in the negative control."))
+		result.Handshake = true
+		return result
 	}
 
 	// Closing the device also interrupts the stack's DNS socket on cancellation.
@@ -158,15 +161,19 @@ func (awg awgSettings) runProbe(ctx context.Context, a account, endpoint netip.A
 	result.Handshake = true
 	if err != nil {
 		if errors.Is(ctx.Err(), context.Canceled) {
-			result.Status, result.Message = "canceled", "Probe canceled."
+			result.Status = "canceled"
+			result.setIssue(issue("probeCanceled", "Probe canceled."))
 		} else if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			result.Status, result.Message = "failed", "Timed out after the WARP handshake while checking tunnel data."
+			result.Status = "failed"
+			result.setIssue(issue("tunnelDataTimeout", "Timed out after the WARP handshake while checking tunnel data."))
 		} else {
-			result.Status, result.Message = "failed", err.Error()
+			result.Status = "failed"
+			result.setIssue(err)
 		}
 		return result
 	}
-	result.Status, result.Message = "ok", "Received valid HTTPS metadata through the tunnel."
+	result.Status = "ok"
+	result.setIssue(issue("tunnelVerified", "Received valid HTTPS metadata through the tunnel."))
 	if durability {
 		metrics, measured := measureDurability(ctx, stack)
 		if ctx.Err() != nil {
@@ -174,11 +181,12 @@ func (awg awgSettings) runProbe(ctx context.Context, a account, endpoint netip.A
 			return result
 		}
 		if !measured {
-			result.Message = "Received valid tunnel HTTPS metadata. ICMP measurements unavailable."
+			result.setIssue(issue("icmpUnavailable", "Received valid tunnel HTTPS metadata. ICMP measurements unavailable."))
 		} else {
 			result.RTTMS, result.LossPct = metrics.RTTMS, &metrics.LossPct
 			if metrics.tailLost {
-				result.Status, result.Message = "torn_down", "Tunnel HTTPS worked, but the last three echoes timed out in both bursts."
+				result.Status = "torn_down"
+				result.setIssue(issue("tunnelTornDown", "Tunnel HTTPS worked, but the last three echoes timed out in both bursts."))
 				return result
 			}
 		}
@@ -189,9 +197,11 @@ func (awg awgSettings) runProbe(ctx context.Context, a account, endpoint netip.A
 
 func classifyInterrupted(result *probeResult, err error) {
 	if errors.Is(err, context.Canceled) {
-		result.Status, result.Message = "canceled", "Probe canceled."
+		result.Status = "canceled"
+		result.setIssue(issue("probeCanceled", "Probe canceled."))
 	} else {
-		result.Status, result.Message = "failed", "Timed out before finishing tunnel validation."
+		result.Status = "failed"
+		result.setIssue(issue("tunnelValidationTimeout", "Timed out before finishing tunnel validation."))
 	}
 }
 
@@ -200,16 +210,16 @@ func openTunnel(a account, endpoint netip.AddrPort, awg awgSettings) (*device.De
 		[]netip.Addr{netip.MustParseAddr(a.IPv4)}, []netip.Addr{netip.MustParseAddr(tunnelDNS)}, tunnelMTU,
 	)
 	if err != nil {
-		return nil, nil, errors.New("Could not create the userspace network stack.")
+		return nil, nil, issue("networkStack", "Could not create the userspace network stack.")
 	}
 	dev := device.NewDevice(tun, conn.NewDefaultBind(), device.NewLogger(device.LogLevelSilent, ""))
 	if err := dev.IpcSet(tunnelConfig(a, endpoint, awg)); err != nil {
 		dev.Close()
-		return nil, nil, errors.New("AmneziaWG rejected the tunnel settings.")
+		return nil, nil, issue("tunnelSettings", "AmneziaWG rejected the tunnel settings.")
 	}
 	if err := dev.Up(); err != nil {
 		dev.Close()
-		return nil, nil, errors.New("Could not open the tunnel UDP socket.")
+		return nil, nil, issue("tunnelSocket", "Could not open the tunnel UDP socket.")
 	}
 	return dev, stack, nil
 }
@@ -226,7 +236,7 @@ func fetchMetadata(ctx context.Context, stack *netstack.Net) (probeResult, error
 func requestThroughTunnel(ctx context.Context, stack *netstack.Net, path string) (*http.Response, error) {
 	ips, err := stack.LookupContextHost(ctx, metaHost)
 	if err != nil {
-		return nil, errors.New("DNS lookup through the tunnel failed.")
+		return nil, issue("tunnelDns", "DNS lookup through the tunnel failed.")
 	}
 	var dst netip.AddrPort
 	for _, ip := range ips {
@@ -237,7 +247,7 @@ func requestThroughTunnel(ctx context.Context, stack *netstack.Net, path string)
 		}
 	}
 	if !dst.IsValid() {
-		return nil, errors.New("Tunnel DNS returned no IPv4 address for the metadata service.")
+		return nil, issue("tunnelDnsAddress", "Tunnel DNS returned no IPv4 address for the metadata service.")
 	}
 	transport := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
@@ -249,23 +259,23 @@ func requestThroughTunnel(ctx context.Context, stack *netstack.Net, path string)
 	client := &http.Client{Transport: transport, CheckRedirect: rejectRedirect}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://"+metaHost+path, nil)
 	if err != nil {
-		return nil, errors.New("Could not create the tunnel request.")
+		return nil, issue("tunnelRequest", "Could not create the tunnel request.")
 	}
 	req.Header.Set("Referer", "https://"+metaHost)
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, errors.New("HTTPS request through the tunnel failed.")
+		return nil, issue("tunnelHttps", "HTTPS request through the tunnel failed.")
 	}
 	return resp, nil
 }
 
 func parseMetadata(code int, body io.Reader) (probeResult, error) {
 	if code != http.StatusOK {
-		return probeResult{}, fmt.Errorf("Tunnel metadata service returned HTTP %d.", code)
+		return probeResult{}, issueWithValue("tunnelHttp", fmt.Sprintf("Tunnel metadata service returned HTTP %d.", code), code)
 	}
 	data, err := io.ReadAll(io.LimitReader(body, 4097))
 	if err != nil || len(data) > 4096 {
-		return probeResult{}, errors.New("Could not read the bounded tunnel metadata response.")
+		return probeResult{}, issue("tunnelResponse", "Could not read the bounded tunnel metadata response.")
 	}
 	var payload struct {
 		Country string `json:"country"`
@@ -276,7 +286,7 @@ func parseMetadata(code int, body io.Reader) (probeResult, error) {
 		} `json:"colo"`
 	}
 	if err := json.Unmarshal(data, &payload); err != nil || (!codeOfLength(payload.Country, 2) && !codeOfLength(payload.Colo.IATA, 3)) {
-		return probeResult{}, errors.New("HTTPS response did not contain valid WARP metadata.")
+		return probeResult{}, issue("invalidTunnelMetadata", "HTTPS response did not contain valid WARP metadata.")
 	}
 	return probeResult{Exit: payload.Country, Colo: payload.Colo.IATA, City: payload.Colo.City, ColoISO: payload.Colo.CCA2}, nil
 }

@@ -31,6 +31,10 @@ Scan settings, result filters, and sort order are saved on this device. Open **S
 Manage settings** to import or export them as a JSON file or restore the defaults. The export
 contains only settings. Resetting them leaves the WARP account intact.
 
+Use the language menu in the toolbar to select **System language**, **Русский**, or
+**English**. The app remembers your choice. When following the system, it uses English
+if the system language is unsupported.
+
 ## Installation
 
 Download the package for your platform from
@@ -52,11 +56,11 @@ Sources tab.
 
 ## Screenshots
 
-The iOS screenshots show the scanner, progress, results, and settings in Flutter.
+The iOS screenshots show the scanner and language selection, progress, results, and settings in Flutter.
 
 | Scanner | Scan progress |
 | --- | --- |
-| [<img src="assets/screenshots/ios-scanner.jpg" width="220" alt="Scan plan, WARP account and scan controls">](assets/screenshots/ios-scanner.jpg) | [<img src="assets/screenshots/ios-scanning.jpg" width="220" alt="Live scan counts, cancellation and access to partial results">](assets/screenshots/ios-scanning.jpg) |
+| [<img src="assets/screenshots/ios-language-2.3.jpg" width="220" alt="Russian scanner screen with the language menu open">](assets/screenshots/ios-language-2.3.jpg) | [<img src="assets/screenshots/ios-scanning.jpg" width="220" alt="Live scan counts, cancellation and access to partial results">](assets/screenshots/ios-scanning.jpg) |
 
 | Results | Scan settings |
 | --- | --- |
@@ -70,6 +74,8 @@ Use Flutter 3.47.6, Python 3 and the Go version required by `core/warp/go.mod`.
 Run `flutter pub get --enforce-lockfile` from the repository root on the host
 that packages the app. Build the matching Go library before running Flutter.
 The native asset hook copies that library from `native/` into the package.
+Flutter generates English and Russian strings from the ARB files in `lib/l10n/`.
+Run `flutter gen-l10n` to regenerate the Dart classes after editing a translation.
 
 | Target | Build the Go library first | Build environment |
 | --- | --- | --- |

@@ -4,6 +4,8 @@ import 'dart:typed_data';
 
 import 'package:ffi/ffi.dart';
 
+import 'notice.dart';
+
 const _asset = 'package:warpscout_x/core.dart';
 @Native<Pointer<Utf8> Function(Pointer<Utf8>)>(
   symbol: 'WarpValidateAWG',
@@ -88,11 +90,20 @@ String? _withString(String value, Pointer<Utf8> Function(Pointer<Utf8>) call) {
   }
 }
 
-String? validateSettings(Map<String, Object> settings) =>
-    _withString(jsonEncode(settings), _validate);
-String? registerAccount() => _take(_register());
+Notice? _issue(String? json) {
+  if (json == null) return null;
+  try {
+    return Notice.fromWire(jsonDecode(json));
+  } on FormatException {
+    return const Notice(NoticeCode.unknown);
+  }
+}
+
+Notice? validateSettings(Map<String, Object> settings) =>
+    _issue(_withString(jsonEncode(settings), _validate));
+Notice? registerAccount() => _issue(_take(_register()));
 String? accountData() => _take(_account());
-String? clearAccount() => _take(_clear());
+Notice? clearAccount() => _issue(_take(_clear()));
 String? iosAccountSupportPath() => _take(_accountSupportPath());
 
 Map<String, dynamic>? _decode(String? json) =>
@@ -104,20 +115,20 @@ Map<String, dynamic>? registrationResult() =>
 Map<String, dynamic>? scanSnapshot(Map<String, Object> filters) =>
     _decode(_withString(jsonEncode(filters), _snapshot));
 
-String? importAccount(Uint8List data) {
+Notice? importAccount(Uint8List data) {
   if (data.isEmpty || data.length > 65536) {
-    return 'Choose an account JSON file of at most 64 KiB.';
+    return const Notice(NoticeCode.accountFileSize);
   }
   final pointer = calloc<Uint8>(data.length);
   try {
     pointer.asTypedList(data.length).setAll(0, data);
-    return _take(_importAccount(pointer, data.length));
+    return _issue(_take(_importAccount(pointer, data.length)));
   } finally {
     calloc.free(pointer);
   }
 }
 
-String? startScan({
+Notice? startScan({
   required int count,
   required int workers,
   required int timeout,
@@ -130,16 +141,18 @@ String? startScan({
   final filterData = jsonEncode(filters).toNativeUtf8();
   final settingsData = jsonEncode(settings).toNativeUtf8();
   try {
-    return _take(
-      _scan(
-        count,
-        workers,
-        timeout,
-        port,
-        durability ? 1 : 0,
-        speed ? 1 : 0,
-        filterData,
-        settingsData,
+    return _issue(
+      _take(
+        _scan(
+          count,
+          workers,
+          timeout,
+          port,
+          durability ? 1 : 0,
+          speed ? 1 : 0,
+          filterData,
+          settingsData,
+        ),
       ),
     );
   } finally {

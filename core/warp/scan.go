@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"math/rand/v2"
 	"net/netip"
 	"sort"
@@ -20,12 +19,12 @@ type scanOptions struct {
 
 func (s scanOptions) validate() error {
 	if s.count < 1 || s.count > maxScanEndpoints || s.workers < 1 || s.workers > 3 || s.timeout < 8 || s.timeout > 30 {
-		return errors.New("Choose 1–24 endpoints, 1–3 workers and an 8–30 second timeout.")
+		return issue("scanLimits", "Choose 1–24 endpoints, 1–3 workers and an 8–30 second timeout.")
 	}
 	if s.port == 0 || supportedScanPort(s.port) {
 		return nil
 	}
-	return errors.New("Choose a supported WARP port.")
+	return issue("unsupportedPort", "Choose a supported WARP port.")
 }
 
 func supportedScanPort(port int) bool {

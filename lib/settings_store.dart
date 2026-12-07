@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'account_store.dart';
 import 'core.dart' as core;
+import 'notice.dart';
 
 const settingsFileLimit = 65536;
 const scanPorts = [0, 2408, 500, 1701, 4500];
@@ -11,6 +12,8 @@ const endpointLimit = 24;
 const workerLimit = 3;
 const minimumTimeout = 8;
 const maximumTimeout = 30;
+
+enum AppLanguage { system, ru, en }
 
 const defaultFilters = {
   'includeNodes': '',
@@ -29,6 +32,7 @@ const _defaultAwg = {
 };
 
 const defaultSettings = <String, Object>{
+  'language': 'system',
   'count': 12,
   'workers': 2,
   'timeout': 15,
@@ -54,13 +58,13 @@ String encodeSettings(Map<String, Object> values) => jsonEncode({
   bool recover = false,
 }) {
   if (bytes.length > settingsFileLimit) {
-    throw const FormatException('The settings file must be at most 64 KiB.');
+    throw const NoticeFormatException(NoticeCode.settingsFileSize);
   }
   final root = jsonDecode(utf8.decode(bytes));
   if (root is! Map ||
       root['format'] != 'warpscout-x-settings' ||
       root['settings'] is! Map) {
-    throw const FormatException('Choose a WarpScout-X settings file.');
+    throw const NoticeFormatException(NoticeCode.invalidSettingsFile);
   }
   if (root['version'] is! int || root['version'] != 1) {
     throw const UnsupportedSettingsVersion();
@@ -76,9 +80,7 @@ String encodeSettings(Map<String, Object> values) => jsonEncode({
     final value = values[name];
     if (valid(value)) return value as Object;
     if (!recover) {
-      throw const FormatException(
-        'The settings file has missing or invalid values.',
-      );
+      throw const NoticeFormatException(NoticeCode.invalidSettingsValues);
     }
     recovered = true;
     return fallback;
@@ -106,6 +108,14 @@ String encodeSettings(Map<String, Object> values) => jsonEncode({
   final rawFilters =
       field(raw, 'filters', defaultFilters, (v) => v is Map) as Map;
   final values = <String, Object>{
+    // Schema v1 files created before localization have no language field.
+    if (raw.containsKey('language'))
+      'language': field(
+        raw,
+        'language',
+        AppLanguage.system.name,
+        (v) => AppLanguage.values.any((language) => language.name == v),
+      ),
     'count': field(raw, 'count', 12, (v) => inRange(v, 1, endpointLimit)),
     'workers': field(raw, 'workers', 2, (v) => inRange(v, 1, workerLimit)),
     'timeout': field(

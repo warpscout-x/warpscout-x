@@ -3,7 +3,6 @@ package main
 import (
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -35,13 +34,13 @@ func parseAWGSettings(raw string) (awgSettings, error) {
 		I1     string `json:"i1"`
 	}
 	if len(raw) > 16384 || json.Unmarshal([]byte(raw), &request) != nil {
-		return awgSettings{}, errors.New("Could not read the AmneziaWG settings.")
+		return awgSettings{}, issue("invalidAwgSettings", "Could not read the AmneziaWG settings.")
 	}
 	if request.Jc < 1 || request.Jc > 128 {
-		return awgSettings{}, errors.New("Jc must be between 1 and 128.")
+		return awgSettings{}, issue("junkCountRange", "Jc must be between 1 and 128.")
 	}
 	if request.Jmin < 1 || request.Jmax > tunnelMTU || request.Jmin > request.Jmax {
-		return awgSettings{}, fmt.Errorf("Use 1–%d bytes for Jmin and Jmax, with Jmin no larger than Jmax.", tunnelMTU)
+		return awgSettings{}, issueWithValue("junkSizeRange", fmt.Sprintf("Use 1–%d bytes for Jmin and Jmax, with Jmin no larger than Jmax.", tunnelMTU), tunnelMTU)
 	}
 	settings := awgSettings{jc: request.Jc, jmin: request.Jmin, jmax: request.Jmax}
 	switch request.I1Mode {
@@ -55,13 +54,13 @@ func parseAWGSettings(raw string) (awgSettings, error) {
 			return awgSettings{}, err
 		}
 	default:
-		return awgSettings{}, errors.New("Choose an I1 packet mode.")
+		return awgSettings{}, issue("invalidPacketMode", "Choose an I1 packet mode.")
 	}
 	return settings, nil
 }
 
 func parseI1(spec string) (string, error) {
-	invalid := errors.New("Enter one line of I1 tags: <b 0x…>, <r N>, <rc N>, <rd N> or <t>.")
+	invalid := issue("invalidPacketTags", "Enter one line of I1 tags: <b 0x…>, <r N>, <rc N>, <rd N> or <t>.")
 	if len(spec) > 8192 || strings.ContainsFunc(spec, func(ch rune) bool {
 		return ch != '\t' && (ch < ' ' || ch > '~')
 	}) {
@@ -81,7 +80,7 @@ func parseI1(spec string) (string, error) {
 		}
 		size += n
 		if size > tunnelMTU {
-			return "", fmt.Errorf("I1 must produce at most %d bytes.", tunnelMTU)
+			return "", issueWithValue("packetSizeRange", fmt.Sprintf("I1 must produce at most %d bytes.", tunnelMTU), tunnelMTU)
 		}
 		packet.WriteByte('<')
 		packet.WriteString(strings.Join(fields, " "))

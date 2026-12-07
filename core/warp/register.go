@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -19,7 +18,7 @@ const registrationURL = "https://api.devices.cloudflare.com/v0a4005/reg"
 func registerAccount(ctx context.Context, client *http.Client, registrationURL string) (account, error) {
 	key, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
-		return account{}, errors.New("Could not create a WARP key.")
+		return account{}, issue("warpKeyCreation", "Could not create a WARP key.")
 	}
 	data, err := sendRegistration(ctx, client, http.MethodPost, registrationURL, "", map[string]string{
 		"key": base64.StdEncoding.EncodeToString(key.PublicKey().Bytes()),
@@ -43,7 +42,7 @@ func registerAccount(ctx context.Context, client *http.Client, registrationURL s
 		} `json:"config"`
 	}
 	if err := json.Unmarshal(data, &reply); err != nil || len(reply.Config.Peers) == 0 || reply.ID == "" || reply.Token == "" {
-		return account{}, errors.New("WARP registration returned an incomplete account.")
+		return account{}, issue("incompleteRegistration", "WARP registration returned an incomplete account.")
 	}
 	a, err := validateAccount(account{
 		PrivateKey: base64.StdEncoding.EncodeToString(key.Bytes()),
@@ -62,11 +61,11 @@ func registerAccount(ctx context.Context, client *http.Client, registrationURL s
 func sendRegistration(ctx context.Context, client *http.Client, method, url, token string, payload any) ([]byte, error) {
 	data, err := json.Marshal(payload)
 	if err != nil {
-		return nil, errors.New("Could not encode the WARP registration request.")
+		return nil, issue("registrationRequest", "Could not encode the WARP registration request.")
 	}
 	req, err := http.NewRequestWithContext(ctx, method, url, bytes.NewReader(data))
 	if err != nil {
-		return nil, errors.New("Could not create the WARP registration request.")
+		return nil, issue("registrationRequest", "Could not create the WARP registration request.")
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "okhttp/3.12.1")
@@ -76,15 +75,15 @@ func sendRegistration(ctx context.Context, client *http.Client, method, url, tok
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("WARP registration %s could not reach Cloudflare.", method)
+		return nil, issue("registrationNetwork", fmt.Sprintf("WARP registration %s could not reach Cloudflare.", method))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return nil, fmt.Errorf("WARP registration %s returned HTTP %d.", method, resp.StatusCode)
+		return nil, issueWithValue("registrationHttp", fmt.Sprintf("WARP registration %s returned HTTP %d.", method, resp.StatusCode), resp.StatusCode)
 	}
 	data, err = io.ReadAll(io.LimitReader(resp.Body, 65537))
 	if err != nil || len(data) > 65536 {
-		return nil, errors.New("Could not read the bounded WARP registration response.")
+		return nil, issue("registrationResponse", "Could not read the bounded WARP registration response.")
 	}
 	return data, nil
 }

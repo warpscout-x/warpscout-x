@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -5,7 +6,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:warpscout_x/account_store.dart';
 import 'package:warpscout_x/main.dart';
 import 'package:warpscout_x/scout.dart';
-import 'package:warpscout_x/scout_theme.dart';
 import 'package:warpscout_x/settings_store.dart';
 
 void main() {
@@ -15,15 +15,7 @@ void main() {
       final scout = _FixtureScout();
       await tester.binding.setSurfaceSize(const Size(390, 750));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(
-        MaterialApp(
-          theme: ScoutTheme.build(Brightness.dark),
-          home: ScoutPage(
-            accountStore: const _EmptyStore(),
-            createScout: () => scout,
-          ),
-        ),
-      );
+      await tester.pumpWidget(WarpScout(createScout: () => scout));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Start scan'));
       await tester.pumpAndSettle();
@@ -180,6 +172,131 @@ void main() {
     expect(find.text('DME, AMS'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'Restores the selected language and follows the system on request',
+    (tester) async {
+      final dispatcher = tester.platformDispatcher;
+      dispatcher.localesTestValue = const [Locale('fr', 'FR')];
+      addTearDown(dispatcher.clearLocalesTestValue);
+      final settings = _WritableSettings();
+      WarpScout app() =>
+          WarpScout(accountStore: const _EmptyStore(), settingsStore: settings);
+
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      expect(find.text('Start scan'), findsOneWidget);
+      await _chooseLanguage(tester, 'Language', 'Русский');
+      expect(find.text('Начать сканирование'), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(app());
+      await tester.pumpAndSettle();
+      expect(find.text('Начать сканирование'), findsOneWidget);
+      await _chooseLanguage(tester, 'Язык', 'Язык системы');
+      expect(find.text('Start scan'), findsOneWidget);
+      dispatcher.localesTestValue = const [Locale('ru', 'RU')];
+      await tester.pumpAndSettle();
+      expect(find.text('Начать сканирование'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Changes language during a scan with localized metrics and errors',
+    (tester) async {
+      final scout = _FixtureScout()..includeUnknownIssue = true;
+      await tester.binding.setSurfaceSize(const Size(390, 950));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      await tester.pumpWidget(WarpScout(createScout: () => scout));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Start scan'));
+      await tester.pumpAndSettle();
+      final partial = find.text('View partial results');
+      await tester.ensureVisible(partial);
+      await tester.tap(partial);
+      await tester.pumpAndSettle();
+
+      await _chooseLanguage(tester, 'Language', 'Русский');
+      expect(find.text('Результаты сканирования'), findsOneWidget);
+      expect(find.text('18,8 мс'), findsOneWidget);
+      expect(find.text('192.0.2.24:2408'), findsOneWidget);
+      expect(scout.starts, 1);
+      expect(scout.busy, isTrue);
+      await tester.tap(find.text('Отменить'));
+      await tester.pumpAndSettle();
+      expect(find.text('Проверено 2 из 12 · Отменено'), findsOneWidget);
+      final problem = find.text('Произошла ошибка. Попробуйте ещё раз.');
+      await tester.scrollUntilVisible(
+        problem,
+        300,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(problem, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final (label, size, brightness) in [
+    ('phone', const Size(320, 780), Brightness.light),
+    ('desktop', const Size(1100, 780), Brightness.dark),
+  ]) {
+    testWidgets('Preserves unsaved AWG input with enlarged text on $label', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(size);
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final dispatcher = tester.platformDispatcher;
+      dispatcher.platformBrightnessTestValue = brightness;
+      dispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+      addTearDown(dispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(
+        const WarpScout(
+          accountStore: _EmptyStore(),
+          settingsStore: _MemorySettings(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final scanSettings = find.text('Scan settings');
+      await tester.scrollUntilVisible(
+        scanSettings,
+        180,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(scanSettings);
+      await tester.pumpAndSettle();
+      final awg = find.text('AmneziaWG settings');
+      await tester.ensureVisible(awg);
+      await tester.tap(awg);
+      await tester.pumpAndSettle();
+      final count = find.widgetWithText(TextField, 'Packet count (Jc)');
+      await tester.ensureVisible(count);
+      await tester.enterText(count, '7');
+
+      await _chooseLanguage(tester, 'Language', 'Русский');
+      expect(find.text('7'), findsOneWidget);
+      expect(find.text('Число пакетов (Jc)'), findsOneWidget);
+      await tester.tap(find.text('Применить'));
+      await tester.pumpAndSettle();
+      expect(find.text('Настройки сканирования'), findsWidgets);
+      expect(find.text('Свой'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+}
+
+Future<void> _chooseLanguage(
+  WidgetTester tester,
+  String tooltip,
+  String choice,
+) async {
+  await tester.tap(find.byTooltip(tooltip));
+  await tester.pumpAndSettle();
+  await tester.tap(
+    find.widgetWithText(CheckedPopupMenuItem<AppLanguage>, choice),
+  );
+  await tester.pumpAndSettle();
 }
 
 class _EmptyStore extends AccountStore {
@@ -206,6 +323,16 @@ class _MemorySettings extends SettingsStore {
   Future<void> write(String data) async {}
 }
 
+class _WritableSettings extends SettingsStore {
+  Uint8List? bytes;
+
+  @override
+  Future<Uint8List?> read() async => bytes;
+
+  @override
+  Future<void> write(String data) async => bytes = utf8.encode(data);
+}
+
 class _FixtureScout extends Scout {
   _FixtureScout() : super(settingsStore: const _MemorySettings());
 
@@ -224,9 +351,9 @@ class _FixtureScout extends Scout {
     busy = true;
     scan = ScanResult({
       'total': 12,
-      'complete': 1,
+      'complete': includeUnknownIssue ? 2 : 1,
       'working': 1,
-      'failed': 0,
+      'failed': includeUnknownIssue ? 1 : 0,
       'torn': 0,
       'port_checks_complete': 4,
       'port_checks_total': 4,
@@ -242,9 +369,20 @@ class _FixtureScout extends Scout {
           'loss_pct': 0,
           'config': 'synthetic profile',
         },
+        if (includeUnknownIssue)
+          {
+            'status': 'failed',
+            'endpoint': '192.0.2.29:2408',
+            'issue': {
+              'code': 'futureCode',
+              'message': 'Untranslated diagnostic',
+            },
+          },
       ],
     });
   });
+
+  bool includeUnknownIssue = false;
 
   @override
   void cancel() {

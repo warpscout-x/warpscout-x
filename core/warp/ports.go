@@ -80,13 +80,13 @@ func checkEndpoint(ctx context.Context, a account, opts scanOptions, target neti
 	for _, port := range ports.candidates(target) {
 		endpoint := netip.AddrPortFrom(target.Addr(), port)
 		if ctx.Err() != nil {
-			return scanRow{Endpoint: endpoint.String(), probeResult: probeResult{Status: "canceled", Message: "Probe canceled."}}
+			return scanRow{Endpoint: endpoint.String(), probeResult: resultWithIssue("canceled", issue("probeCanceled", "Probe canceled."))}
 		}
 		attempt, cancel := context.WithTimeout(ctx, time.Duration(opts.timeout)*time.Second)
 		result := check(attempt, a, endpoint, false, opts.durability)
 		cancel()
 		if ctx.Err() != nil && result.Status != "canceled" {
-			return scanRow{Endpoint: endpoint.String(), probeResult: probeResult{Status: "canceled", Message: "Probe canceled."}}
+			return scanRow{Endpoint: endpoint.String(), probeResult: resultWithIssue("canceled", issue("probeCanceled", "Probe canceled."))}
 		}
 		row := scanRow{Endpoint: endpoint.String(), probeResult: result}
 		switch result.Status {
@@ -94,14 +94,14 @@ func checkEndpoint(ctx context.Context, a account, opts scanOptions, target neti
 			return row
 		}
 		if best.Endpoint == "" ||
-			(best.Message == noHandshake && result.Message != noHandshake) ||
+			(best.hasIssue("noHandshake") && !result.hasIssue("noHandshake")) ||
 			(result.Handshake && !best.Handshake) ||
 			(result.Status == "torn_down" && best.Status != "torn_down") {
 			best = row
 		}
 	}
-	if target.Port() == 0 && best.Message == noHandshake {
-		best.Message = "No WARP handshake on any supported UDP port."
+	if target.Port() == 0 && best.hasIssue("noHandshake") {
+		best.setIssue(issue("noHandshakeAnyPort", "No WARP handshake on any supported UDP port."))
 	}
 	return best
 }

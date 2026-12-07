@@ -22,23 +22,30 @@ var controller struct {
 	scan    *scanState
 }
 
+// Error payloads in the internal C bridge use stable codes. The C signatures
+// and WarpProbeFree ownership rules are unchanged.
+func encodeIssue(err error) *C.char {
+	data, _ := json.Marshal(issueFor(err))
+	return C.CString(string(data))
+}
+
 //export WarpProbeImport
 func WarpProbeImport(data *C.char, length C.int) *C.char {
 	if data == nil || length <= 0 || length > 65536 {
-		return C.CString("Choose a WARP account JSON file of at most 64 KiB.")
+		return encodeIssue(issue("accountFileSize", "Choose a WARP account JSON file of at most 64 KiB."))
 	}
 	var a account
 	if err := json.Unmarshal(C.GoBytes(unsafe.Pointer(data), length), &a); err != nil {
-		return C.CString("Invalid WARP account JSON.")
+		return encodeIssue(issue("invalidAccountJson", "Invalid WARP account JSON."))
 	}
 	a, err := validateAccount(a)
 	if err != nil {
-		return C.CString(err.Error())
+		return encodeIssue(err)
 	}
 	controller.Lock()
 	defer controller.Unlock()
 	if controller.cancel != nil {
-		return C.CString("An operation is already running.")
+		return encodeIssue(issue("operationRunning", "An operation is already running."))
 	}
 	controller.account, controller.result, controller.scan = a, nil, nil
 	return nil
@@ -60,7 +67,7 @@ func WarpProbeClear() *C.char {
 	controller.Lock()
 	defer controller.Unlock()
 	if controller.cancel != nil {
-		return C.CString("Cancel the active operation first.")
+		return encodeIssue(issue("cancelActiveOperation", "Cancel the active operation first."))
 	}
 	controller.account, controller.result, controller.scan = account{}, nil, nil
 	return nil
@@ -71,24 +78,24 @@ func WarpProbeRegister() *C.char {
 	controller.Lock()
 	defer controller.Unlock()
 	if controller.account != (account{}) {
-		return C.CString("An account is already loaded.")
+		return encodeIssue(issue("accountAlreadyLoaded", "An account is already loaded."))
 	}
 	return start(15*time.Second, func(ctx context.Context) probeResult {
 		client := &http.Client{Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: rejectRedirect}
 		a, err := registerAccount(ctx, client, registrationURL)
 		if err != nil {
 			if errors.Is(ctx.Err(), context.Canceled) {
-				return probeResult{Status: "canceled", Message: "Registration canceled."}
+				return resultWithIssue("canceled", issue("registrationCanceled", "Registration canceled."))
 			}
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				return probeResult{Status: "failed", Message: "WARP registration timed out."}
+				return resultWithIssue("failed", issue("registrationTimeout", "WARP registration timed out."))
 			}
-			return probeResult{Status: "failed", Message: err.Error()}
+			return resultWithIssue("failed", err)
 		}
 		controller.Lock()
 		controller.account = a
 		controller.Unlock()
-		return probeResult{Status: "registered", Message: "WARP account registered for this session."}
+		return resultWithIssue("registered", issue("registrationComplete", "WARP account registered for this session."))
 	})
 }
 
@@ -96,13 +103,13 @@ func WarpProbeRegister() *C.char {
 func WarpProbeStart(rawEndpoint *C.char, negative C.int) *C.char {
 	endpoint, err := allowedEndpoint(strings.TrimSpace(C.GoString(rawEndpoint)))
 	if err != nil {
-		return C.CString(err.Error())
+		return encodeIssue(err)
 	}
 	controller.Lock()
 	defer controller.Unlock()
 	a := controller.account
 	if a == (account{}) {
-		return C.CString("Load or register a WARP account first.")
+		return encodeIssue(issue("accountRequired", "Load or register a WARP account first."))
 	}
 	return start(12*time.Second, func(ctx context.Context) probeResult {
 		return probe(ctx, a, endpoint, negative != 0)
@@ -112,7 +119,7 @@ func WarpProbeStart(rawEndpoint *C.char, negative C.int) *C.char {
 //export WarpValidateAWG
 func WarpValidateAWG(rawSettings *C.char) *C.char {
 	if _, err := parseAWGSettings(C.GoString(rawSettings)); err != nil {
-		return C.CString(err.Error())
+		return encodeIssue(err)
 	}
 	return nil
 }
@@ -121,24 +128,24 @@ func WarpValidateAWG(rawSettings *C.char) *C.char {
 func WarpScanStart(count, workers, timeout, port, durability, speed C.int, rawFilter, rawSettings *C.char) *C.char {
 	opts := scanOptions{int(count), int(workers), int(timeout), int(port), durability != 0}
 	if err := opts.validate(); err != nil {
-		return C.CString(err.Error())
+		return encodeIssue(err)
 	}
 	awg, err := parseAWGSettings(C.GoString(rawSettings))
 	if err != nil {
-		return C.CString(err.Error())
+		return encodeIssue(err)
 	}
 	var speedFilter scanFilter
 	if speed != 0 && json.Unmarshal([]byte(C.GoString(rawFilter)), &speedFilter) != nil {
-		return C.CString("Could not read the filters for the speed test.")
+		return encodeIssue(issue("invalidSpeedFilters", "Could not read the filters for the speed test."))
 	}
 	controller.Lock()
 	defer controller.Unlock()
 	if controller.cancel != nil {
-		return C.CString("An operation is already running.")
+		return encodeIssue(issue("operationRunning", "An operation is already running."))
 	}
 	a := controller.account
 	if a == (account{}) {
-		return C.CString("Load or register a WARP account first.")
+		return encodeIssue(issue("accountRequired", "Load or register a WARP account first."))
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	targets := sampleEndpoints(opts.count, uint16(opts.port))
@@ -188,7 +195,7 @@ func WarpScanSnapshot(rawFilter *C.char) *C.char {
 // start is called with controller locked.
 func start(timeout time.Duration, run func(context.Context) probeResult) *C.char {
 	if controller.cancel != nil {
-		return C.CString("An operation is already running.")
+		return encodeIssue(issue("operationRunning", "An operation is already running."))
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	controller.cancel, controller.result = cancel, nil

@@ -6,15 +6,9 @@ import 'package:flutter/foundation.dart';
 import 'account_store.dart';
 import 'core.dart' as core;
 import 'settings_store.dart';
+import 'notice.dart';
 
-enum ScanOrder {
-  quality('Loss, then tunnel RTT'),
-  speed('Download speed'),
-  endpoint('Endpoint');
-
-  const ScanOrder(this.label);
-  final String label;
-}
+enum ScanOrder { quality, speed, endpoint }
 
 class AwgSettings {
   const AwgSettings({
@@ -35,10 +29,6 @@ class AwgSettings {
     'i1Mode': mode,
     'i1': mode == 'custom' ? packet : '',
   };
-
-  String get label => jc == 6 && jmin == 10 && jmax == 50 && mode != 'custom'
-      ? (mode == 'off' ? 'No I1' : 'Default')
-      : 'Custom';
 }
 
 class ScanResult {
@@ -71,14 +61,15 @@ class Scout extends ChangeNotifier {
   final filters = <String, Object>{...defaultFilters};
   AwgSettings awg = const AwgSettings();
   ScanResult? scan;
-  String? message;
-  String? accountLoadError;
+  AppLanguage language = AppLanguage.system;
+  Notice? message;
+  Notice? accountLoadError;
   bool hasAccount = false, saved = false, ready = false, busy = false;
   bool _closed = false;
   Timer? _timer;
   bool settingsReady = false;
   bool _protectSettingsFile = false;
-  String? settingsMessage;
+  Notice? settingsMessage;
   int settingsRevision = 0;
   Future<void> _settingsWrites = Future.value();
 
@@ -89,19 +80,18 @@ class Scout extends ChangeNotifier {
         final decoded = decodeSettings(bytes, recover: true);
         _applySettings(decoded.values);
         if (decoded.recovered) {
-          settingsMessage =
-              'Some saved settings were invalid and were reset to defaults.';
+          settingsMessage = const Notice(NoticeCode.settingsPartiallyRecovered);
         }
       }
     } on UnsupportedSettingsVersion {
       _protectSettingsFile = true;
-      settingsMessage = 'Saved settings use an unsupported version. Defaults are active. Reset or import to replace the saved file.';
+      settingsMessage = const Notice(NoticeCode.settingsVersionUnsupported);
     } on FormatException {
       _protectSettingsFile = true;
-      settingsMessage = 'The saved settings could not be read. Defaults are active. Reset or import to replace the saved file.';
+      settingsMessage = const Notice(NoticeCode.settingsUnreadable);
     } catch (_) {
       _protectSettingsFile = true;
-      settingsMessage = 'Could not load saved settings. Defaults are active. Reset or import to save settings again.';
+      settingsMessage = const Notice(NoticeCode.settingsLoadFailed);
     }
     if (_closed) return;
     change(() => settingsReady = true);
@@ -109,6 +99,7 @@ class Scout extends ChangeNotifier {
   }
 
   String settingsData() => encodeSettings({
+    'language': language.name,
     'count': count,
     'workers': workers,
     'timeout': timeout,
@@ -120,6 +111,9 @@ class Scout extends ChangeNotifier {
   });
 
   void _applySettings(Map<String, Object> values) {
+    if (values['language'] case final String value) {
+      language = AppLanguage.values.byName(value);
+    }
     final packet = values['awg'] as Map<String, Object>;
     count = values['count'] as int;
     workers = values['workers'] as int;
@@ -147,7 +141,7 @@ class Scout extends ChangeNotifier {
   Future<bool> replaceSettings([Uint8List? bytes]) async {
     if (busy || !settingsReady || _closed) return false;
     final values = bytes == null
-        ? defaultSettings
+        ? {...defaultSettings, 'language': language.name}
         : decodeSettings(bytes).values;
     change(() {
       _applySettings(values);
@@ -171,8 +165,7 @@ class Scout extends ChangeNotifier {
         }
       } catch (_) {
         change(
-          () => settingsMessage =
-              'Could not save settings. Changes apply for this session.',
+          () => settingsMessage = const Notice(NoticeCode.settingsSaveFailed),
         );
       }
     });
@@ -186,7 +179,7 @@ class Scout extends ChangeNotifier {
     notifyListeners();
   }
 
-  void report(String text) => change(() => message = text);
+  void report(Notice notice) => change(() => message = notice);
 
   Future<void> restore() async {
     if (busy || hasAccount) return;
@@ -197,7 +190,7 @@ class Scout extends ChangeNotifier {
         return;
       }
     } catch (_) {
-      report('Could not load the Go core for this platform.');
+      report(const Notice(NoticeCode.coreLoadFailed));
       return;
     }
     await _operation(() async {
@@ -207,7 +200,7 @@ class Scout extends ChangeNotifier {
       } catch (_) {
         change(() {
           ready = true;
-          accountLoadError = 'Could not load the saved account. You can create or import an account.';
+          accountLoadError = const Notice(NoticeCode.savedAccountUnreadable);
         });
         return;
       }
@@ -216,8 +209,7 @@ class Scout extends ChangeNotifier {
         if (error != null) {
           change(() {
             ready = true;
-            accountLoadError =
-                'The saved account is invalid. Create or import an account.';
+            accountLoadError = const Notice(NoticeCode.savedAccountInvalid);
           });
           return;
         }
@@ -228,55 +220,52 @@ class Scout extends ChangeNotifier {
         accountLoadError = null;
         message = null;
       });
-    }, 'Could not open local account storage. Try again.');
+    }, const Notice(NoticeCode.accountStorageFailed));
   }
 
   Future<void> importAccount(Uint8List data) async {
-    await _operation(
-      () async {
-        final old = core.accountData();
-        final error = core.importAccount(data);
-        if (error != null) {
-          report(error);
+    await _operation(() async {
+      final old = core.accountData();
+      final error = core.importAccount(data);
+      if (error != null) {
+        report(error);
+        return;
+      }
+      try {
+        await _save();
+      } catch (_) {
+        if (old == null) {
+          change(() {
+            hasAccount = ready = true;
+            saved = false;
+            accountLoadError = null;
+            scan = null;
+            message = const Notice(NoticeCode.accountNotSaved);
+          });
           return;
+        } else {
+          core.importAccount(Uint8List.fromList(utf8.encode(old)));
         }
-        try {
-          await _save();
-        } catch (_) {
-          if (old == null) {
-            change(() {
-              hasAccount = ready = true;
-              saved = false;
-              accountLoadError = null;
-              scan = null;
-              message = 'Account loaded for this session. It could not be saved on this device.';
-            });
-            return;
-          } else {
-            core.importAccount(Uint8List.fromList(utf8.encode(old)));
-          }
-          // Importing replaced the prior scan in the core.
-          change(() => scan = null);
-          rethrow;
-        }
-        change(() {
-          hasAccount = saved = ready = true;
-          accountLoadError = null;
-          scan = null;
-          message = 'WARP account saved.';
-        });
-      },
-      'Could not save the selected account. The previous account was retained.',
-    );
+        // Importing replaced the prior scan in the core.
+        change(() => scan = null);
+        rethrow;
+      }
+      change(() {
+        hasAccount = saved = ready = true;
+        accountLoadError = null;
+        scan = null;
+        message = const Notice(NoticeCode.accountSaved);
+      });
+    }, const Notice(NoticeCode.replacementNotSaved));
   }
 
   Future<void> saveActiveAccount() => _operation(() async {
     await _save();
     change(() {
       saved = true;
-      message = 'WARP account saved.';
+      message = const Notice(NoticeCode.accountSaved);
     });
-  }, 'Could not save the account on this device.');
+  }, const Notice(NoticeCode.accountSaveFailed));
 
   String? accountData() => hasAccount ? core.accountData() : null;
 
@@ -290,9 +279,9 @@ class Scout extends ChangeNotifier {
     change(() {
       hasAccount = saved = false;
       scan = null;
-      message = 'WARP account removed from this device.';
+      message = const Notice(NoticeCode.accountRemoved);
     });
-  }, 'Could not remove the saved account.');
+  }, const Notice(NoticeCode.accountRemovalFailed));
 
   Future<void> _save() async {
     final data = core.accountData();
@@ -300,7 +289,7 @@ class Scout extends ChangeNotifier {
     await _storage.write(data);
   }
 
-  Future<void> _operation(Future<void> Function() work, String failure) async {
+  Future<void> _operation(Future<void> Function() work, Notice failure) async {
     if (busy || _closed) return;
     change(() => busy = true);
     try {
@@ -314,7 +303,7 @@ class Scout extends ChangeNotifier {
 
   void register() {
     if (busy || hasAccount || !ready || !_start(core.registerAccount)) return;
-    change(() => message = 'Registering…');
+    change(() => message = const Notice(NoticeCode.registering));
     _timer = Timer.periodic(const Duration(milliseconds: 200), (_) async {
       try {
         final result = core.registrationResult();
@@ -329,15 +318,17 @@ class Scout extends ChangeNotifier {
             await _save();
             change(() {
               saved = true;
-              message = 'WARP account saved.';
+              message = const Notice(NoticeCode.accountSaved);
             });
           } catch (_) {
-            report(
-              'Account loaded for this session. It could not be saved on this device.',
-            );
+            report(const Notice(NoticeCode.accountNotSaved));
           }
         } else {
-          report(result['message'] as String? ?? 'Registration failed.');
+          report(
+            result['issue'] == null
+                ? const Notice(NoticeCode.registrationFailed)
+                : Notice.fromWire(result['issue']),
+          );
         }
         change(() => busy = false);
       } catch (_) {
@@ -385,7 +376,8 @@ class Scout extends ChangeNotifier {
       if (busy && scan!.flag('done') && _timer?.isActive == true) {
         _timer?.cancel();
         busy = false;
-        if (scan!.flag('canceled')) message = 'Scan canceled.';
+        if (scan!.flag('canceled'))
+          message = const Notice(NoticeCode.scanCanceled);
       }
     });
   }
@@ -396,7 +388,7 @@ class Scout extends ChangeNotifier {
     if (scan != null) refresh();
   }
 
-  bool _start(String? Function() operation) {
+  bool _start(Notice? Function() operation) {
     try {
       final error = operation();
       if (error == null) {
@@ -405,7 +397,7 @@ class Scout extends ChangeNotifier {
       }
       report(error);
     } catch (_) {
-      report('Could not start the Go operation.');
+      report(const Notice(NoticeCode.coreStartFailed));
     }
     return false;
   }
@@ -415,7 +407,7 @@ class Scout extends ChangeNotifier {
     _timer?.cancel();
     change(() {
       busy = false;
-      message = 'Could not read the Go operation result.';
+      message = const Notice(NoticeCode.coreResultFailed);
     });
   }
 

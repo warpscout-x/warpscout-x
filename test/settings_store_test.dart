@@ -3,12 +3,26 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:warpscout_x/core.dart' as core;
+import 'package:warpscout_x/l10n/generated/app_localizations_ru.dart';
+import 'package:warpscout_x/localization.dart';
+import 'package:warpscout_x/notice.dart';
 import 'package:warpscout_x/scout.dart';
 import 'package:warpscout_x/settings_store.dart';
 
 Uint8List bytes(String value) => utf8.encode(value);
 
 void main() {
+  test('Localizes a parameterized validation error returned by Go', () {
+    final problem = core.validateSettings(const AwgSettings(jmax: 1281).wire)!;
+    expect(problem.code, NoticeCode.junkSizeRange);
+    expect(problem.value, 1280);
+    expect(
+      problem.localized(AppLocalizationsRu()),
+      'Укажите для Jmin и Jmax от 1 до 1280 байт. Jmin должен быть не больше Jmax.',
+    );
+  });
+
   late Directory folder;
   late SettingsStore store;
   late File account;
@@ -69,7 +83,7 @@ void main() {
     await scout.initialize();
     expect(scout.count, 19);
     expect(scout.workers, 2);
-    expect(scout.settingsMessage, contains('reset to defaults'));
+    expect(scout.settingsMessage?.code, NoticeCode.settingsPartiallyRecovered);
     await expectLater(
       scout.replaceSettings(bytes(data)),
       throwsFormatException,
@@ -84,12 +98,31 @@ void main() {
     final scout = _Scout(store);
     addTearDown(scout.dispose);
     await scout.initialize();
-    expect(scout.settingsMessage, contains('unsupported version'));
+    expect(scout.settingsMessage?.code, NoticeCode.settingsVersionUnsupported);
     await scout.changeSettings(() => scout.count = 15);
     expect(utf8.decode((await store.read())!), futureData);
     expect(await scout.replaceSettings(), isTrue);
     expect(utf8.decode((await store.read())!), encodeSettings(defaultSettings));
   });
+
+  test(
+    'Accepts pre-localization settings while keeping the active language',
+    () async {
+      final oldSettings = {...defaultSettings}..remove('language');
+      final data = encodeSettings(oldSettings);
+      await store.write(data);
+      final scout = _Scout(store);
+      addTearDown(scout.dispose);
+      await scout.initialize();
+      expect(scout.settingsMessage, isNull);
+      expect(scout.language, AppLanguage.system);
+      await scout.changeSettings(() => scout.language = AppLanguage.ru);
+      expect(await scout.replaceSettings(bytes(data)), isTrue);
+      expect(scout.language, AppLanguage.ru);
+      expect(await scout.replaceSettings(), isTrue);
+      expect(scout.language, AppLanguage.ru);
+    },
+  );
 
   test(
     'Imports only known settings fields and never exports account secrets',
