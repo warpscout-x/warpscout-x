@@ -22,7 +22,19 @@ the preferred ports first for each address. Each port attempt in the main scan u
 configured timeout. Select a specific port to run a single-port scan. Results and exported
 profiles use the port that passed tunnel validation.
 
-A scan samples distinct IPv4 addresses across the supported subnets. The IP:port attempt
+**Check specific addresses** accepts up to 24 distinct WARP IPv4:port pairs, one
+per line, from the supported pools on ports 2408, 500, 1701 or 4500. The whole
+list is validated before a new scan replaces the previous results. Each pair
+uses its specified port, including when Auto is selected.
+
+Expand a result and choose **Recheck**, or select several visible results to
+recheck in sequence. Use each endpoint's previous AmneziaWG, timeout and RTT
+settings or the current settings. A recheck keeps the IP and port fixed and
+does not run a speed test. It replaces the completed row, including its profile
+and speed measurement. If the check fails, the old profile is no longer offered.
+Canceling leaves unfinished rows unchanged.
+
+A standard scan samples distinct IPv4 addresses across the supported subnets. The IP:port attempt
 count includes retries on different ports during endpoint checks. Port discovery and
 speed tests have separate counters. Canceling a scan keeps completed results and leaves
 interrupted addresses out of the completed count.

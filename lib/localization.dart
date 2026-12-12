@@ -56,6 +56,8 @@ extension NoticeText on Notice {
     NoticeCode.registrationComplete => strings.registrationComplete,
     NoticeCode.invalidAccountKeys => strings.invalidAccountKeys,
     NoticeCode.invalidAccountAddress => strings.invalidAccountAddress,
+    NoticeCode.invalidTargetLine => strings.invalidTargetLine(value ?? 1),
+    NoticeCode.targetLimit => strings.targetLimit(value ?? 24),
     NoticeCode.invalidEndpoint => strings.invalidEndpoint,
     NoticeCode.networkStack => strings.networkStack,
     NoticeCode.tunnelSettings => strings.tunnelSettings,

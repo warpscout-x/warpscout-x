@@ -8,6 +8,8 @@ import 'core.dart' as core;
 import 'settings_store.dart';
 import 'notice.dart';
 
+enum TargetMode { manual, previous, current }
+
 enum ScanOrder { quality, speed, endpoint }
 
 class AwgSettings {
@@ -37,6 +39,10 @@ class ScanResult {
 
   final Map<String, dynamic> data;
   final List<Map<String, dynamic>> rows;
+
+  int get repeatTotal => data['repeat_total'] as int? ?? 0;
+  List<Map<String, dynamic>> get changes =>
+      (data['changes'] as List? ?? const []).cast<Map<String, dynamic>>();
 
   int number(String key) => data[key] as int;
   bool flag(String key) => data[key] == true;
@@ -343,7 +349,17 @@ class Scout extends ChangeNotifier {
   int scanGeneration = 0;
 
   void startScan() {
-    if (!settingsReady ||
+    _beginScan();
+  }
+
+  bool checkTargets(TargetMode mode, List<String> lines) =>
+      _beginScan(mode: mode, lines: lines);
+
+  bool _beginScan({TargetMode? mode, List<String> lines = const []}) {
+    final repeating = mode == TargetMode.previous || mode == TargetMode.current;
+    if (_closed ||
+        !ready ||
+        !settingsReady ||
         busy ||
         !hasAccount ||
         !_start(
@@ -353,15 +369,17 @@ class Scout extends ChangeNotifier {
             timeout: timeout,
             port: port,
             durability: durability,
-            speed: measureSpeed,
+            speed: !repeating && measureSpeed,
             settings: awg.wire,
+            targets: mode == null ? null : {'mode': mode.name, 'lines': lines},
           ),
-        )) {
-      return;
-    }
+        ))
+      return false;
     change(() {
-      scanGeneration++;
-      scan = null;
+      if (!repeating) {
+        scanGeneration++;
+        scan = null;
+      }
       message = null;
     });
     _timer = Timer.periodic(const Duration(milliseconds: 200), (_) {
@@ -371,6 +389,7 @@ class Scout extends ChangeNotifier {
         _pollFailed();
       }
     });
+    return true;
   }
 
   void refresh() {

@@ -44,7 +44,7 @@ external Pointer<Utf8> _scan(
   int port,
   int durability,
   int speed,
-  Pointer<Utf8> filters,
+  Pointer<Utf8> targets,
   Pointer<Utf8> settings,
 );
 
@@ -136,8 +136,12 @@ Notice? startScan({
   required bool durability,
   required bool speed,
   required Map<String, Object> settings,
+  Map<String, Object>? targets,
 }) {
   final settingsData = jsonEncode(settings).toNativeUtf8();
+  final Pointer<Utf8> request = targets == null
+      ? nullptr
+      : jsonEncode(targets).toNativeUtf8();
   try {
     return _issue(
       _take(
@@ -148,12 +152,13 @@ Notice? startScan({
           port,
           durability ? 1 : 0,
           speed ? 1 : 0,
-          nullptr, // Reserved ABI slot formerly used for speed filters.
+          request,
           settingsData,
         ),
       ),
     );
   } finally {
+    if (request != nullptr) malloc.free(request);
     malloc.free(settingsData);
   }
 }

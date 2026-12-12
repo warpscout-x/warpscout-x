@@ -48,6 +48,8 @@ enum NoticeCode {
   invalidAccountKeys,
   invalidAccountAddress,
   invalidEndpoint,
+  invalidTargetLine,
+  targetLimit,
   networkStack,
   tunnelSettings,
   tunnelSocket,

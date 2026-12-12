@@ -6,10 +6,136 @@ import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:warpscout_x/account_store.dart';
 import 'package:warpscout_x/main.dart';
+import 'package:warpscout_x/notice.dart';
 import 'package:warpscout_x/scout.dart';
 import 'package:warpscout_x/settings_store.dart';
 
 void main() {
+  testWidgets('Closing manual input in Russian leaves results unchanged', (
+    tester,
+  ) async {
+    final dispatcher = tester.platformDispatcher;
+    dispatcher.localesTestValue = [const Locale('ru')];
+    dispatcher.platformBrightnessTestValue = Brightness.dark;
+    dispatcher.textScaleFactorTestValue = 1.35;
+    addTearDown(dispatcher.clearLocalesTestValue);
+    addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+    addTearDown(dispatcher.clearTextScaleFactorTestValue);
+    await tester.binding.setSurfaceSize(const Size(320, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final scout = _FixtureScout();
+    await tester.pumpWidget(WarpScout(createScout: () => scout));
+    await tester.pumpAndSettle();
+    scout.startScan();
+    scout.cancel();
+    await tester.pumpAndSettle();
+    final before = scout.scan;
+    final manual = find.text('Проверить адреса вручную');
+    await tester.drag(find.byType(ListView), const Offset(0, -400));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(manual);
+    await tester.pumpAndSettle();
+    await tester.tap(manual);
+    await tester.pumpAndSettle();
+    expect(find.byType(AlertDialog), findsOneWidget);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextButton),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(scout.scan, same(before));
+    expect(scout.request, isNull);
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets(
+    'Manual input keeps invalid lines editable and starts only on confirmation',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 820));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final scout = _FixtureScout();
+      await tester.pumpWidget(WarpScout(createScout: () => scout));
+      await tester.pumpAndSettle();
+      final manual = find.text('Check specific addresses');
+      await tester.ensureVisible(manual);
+      await tester.tap(manual);
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), '192.0.2.1:500\nbad');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Line 2 requires'), findsOneWidget);
+      expect(scout.request, isNull);
+      await tester.enterText(find.byType(TextField), '192.0.2.1:500');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check'));
+      await tester.pumpAndSettle();
+      expect(scout.request?.$1, TargetMode.manual);
+      expect(scout.request?.$2, ['192.0.2.1:500']);
+      expect(find.text('Scan results'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Single and selected rechecks use explicit modes and show a hidden node change',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1200, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final scout = _FixtureScout()..includeUnknownIssue = true;
+      await tester.pumpWidget(WarpScout(createScout: () => scout));
+      await tester.pumpAndSettle();
+      scout.startScan();
+      scout.cancel();
+      await tester.tap(find.text('Results'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('192.0.2.24:2408'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Recheck'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check'));
+      await tester.pumpAndSettle();
+      expect(scout.request?.$1, TargetMode.previous);
+      expect(scout.request?.$2, ['192.0.2.24:2408']);
+      await tester.tap(find.text('Recheck selected endpoints'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Use each endpoint’s last settings'));
+      for (final tile in find.byType(CheckboxListTile).evaluate().toList()) {
+        await tester.tap(find.byWidget(tile.widget));
+      }
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Check'));
+      await tester.pumpAndSettle();
+      expect(scout.request?.$1, TargetMode.current);
+      expect(scout.request?.$2, ['192.0.2.24:2408', '192.0.2.29:2408']);
+      scout.change(
+        () => scout.scan = ScanResult({
+          ...scout.scan!.data,
+          'repeat_total': 2,
+          'changes': [
+            <String, dynamic>{
+              'endpoint': '192.0.2.24:2408',
+              'status': 'ok',
+              'old_node': 'ARN',
+              'node': 'DME',
+              'old_exit': 'RU',
+              'exit': 'RU',
+            },
+          ],
+          'rows': <Map<String, dynamic>>[],
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(find.textContaining('ARN → DME · DME hidden'), findsOneWidget);
+      expect(find.textContaining('RU → RU'), findsNothing);
+      expect(
+        find.byTooltip('Export profile for 192.0.2.24:2408'),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'Expansion follows the same endpoint after a speed update and reorder',
     (tester) async {
@@ -546,6 +672,17 @@ class _WritableSettings extends SettingsStore {
 
 class _FixtureScout extends Scout {
   _FixtureScout() : super(settingsStore: const _MemorySettings());
+
+  (TargetMode, List<String>)? request;
+  @override
+  bool checkTargets(TargetMode mode, List<String> lines) {
+    if (lines.contains('bad')) {
+      report(const Notice(NoticeCode.invalidTargetLine, 2));
+      return false;
+    }
+    request = (mode, lines);
+    return true;
+  }
 
   int starts = 0;
 

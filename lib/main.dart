@@ -10,6 +10,7 @@ import 'profile_io.dart';
 import 'scout.dart';
 import 'scout_theme.dart';
 import 'settings_store.dart';
+import 'target_dialog.dart';
 
 void main() => runApp(const WarpScout());
 
@@ -489,11 +490,52 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
     );
   }
 
+  Future<void> _targets([List<String>? endpoints]) async {
+    if (scout.busy || !scout.hasAccount) return;
+    final started = await showDialog<bool>(
+      context: context,
+      builder: (_) => TargetDialog(scout: scout, endpoints: endpoints),
+    );
+    if (mounted && started == true) _select(1);
+  }
+
+  Widget _repeatResult(ScanResult result) => Panel(
+    title: strings.recheck,
+    children: [
+      _progressLine(
+        strings.repeatProgress,
+        result.changes.length,
+        result.repeatTotal,
+      ),
+      for (final change in result.changes)
+        Text(
+          [
+            change['endpoint'] as String,
+            if (change['status'] != 'ok') strings.repeatFailed,
+            for (final (field, label) in [
+              ('node', strings.newNode),
+              ('exit', strings.newRegion),
+            ])
+              if (change[field] != change['old_$field'])
+                '$label · ${_knownValue(change['old_$field'])} → ${_knownValue(change[field])}',
+            if (change['status'] == 'ok' &&
+                change['node'] == change['old_node'] &&
+                change['exit'] == change['old_exit'])
+              strings.unchangedLocation,
+            if (scout.filters['hideDme'] == true &&
+                change['node']?.toString().toUpperCase() == 'DME')
+              strings.hiddenNode,
+          ].join(' · '),
+        ),
+    ],
+  );
+
   Widget _attemptSummary(ScanResult result) {
     final remaining = result.number('total') - result.number('complete');
     final attempts = result.number('attempts');
     return Text(
       [
+        if (result.flag('manual')) strings.manualMarker,
         strings.connectionAttempts(attempts),
         if (result.flag('canceled') && remaining > 0)
           strings.unfinishedAddresses(remaining),
@@ -505,30 +547,38 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
   Widget _progress(ScanResult result) => Panel(
     title: strings.scanProgress,
     children: [
-      if ((!result.flag('done') || result.flag('canceled')) &&
-          result.number('port_checks_complete') <
-              result.number('port_checks_total'))
+      if (result.repeatTotal > 0)
         _progressLine(
-          strings.discoveringPorts,
-          result.number('port_checks_complete'),
-          result.number('port_checks_total'),
-        ),
-      _progressLine(
-        strings.endpointsChecked,
-        result.number('complete'),
-        result.number('total'),
-      ),
-      _attemptSummary(result),
-      if (result.number('speed_total') > 0)
-        _progressLine(
-          strings.speedTested,
-          result.number('speed_complete'),
-          result.number('speed_total'),
+          strings.repeatProgress,
+          result.changes.length,
+          result.repeatTotal,
         )
-      else if (result.flag('speed_enabled') &&
-          result.flag('done') &&
-          !result.flag('canceled'))
-        Text(strings.noSpeedCandidates),
+      else ...[
+        if ((!result.flag('done') || result.flag('canceled')) &&
+            result.number('port_checks_complete') <
+                result.number('port_checks_total'))
+          _progressLine(
+            strings.discoveringPorts,
+            result.number('port_checks_complete'),
+            result.number('port_checks_total'),
+          ),
+        _progressLine(
+          strings.endpointsChecked,
+          result.number('complete'),
+          result.number('total'),
+        ),
+        _attemptSummary(result),
+        if (result.number('speed_total') > 0)
+          _progressLine(
+            strings.speedTested,
+            result.number('speed_complete'),
+            result.number('speed_total'),
+          )
+        else if (result.flag('speed_enabled') &&
+            result.flag('done') &&
+            !result.flag('canceled'))
+          Text(strings.noSpeedCandidates),
+      ],
     ],
   );
 
@@ -597,6 +647,14 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
                 for (final row in rejected)
                   ListTile(
                     title: Text(row['endpoint'] as String),
+                    trailing: scout.busy
+                        ? null
+                        : IconButton(
+                            tooltip: strings.recheck,
+                            onPressed: () =>
+                                _targets([row['endpoint'] as String]),
+                            icon: const Icon(Icons.refresh),
+                          ),
                     subtitle: Text(
                       [
                         Notice.fromWire(row['issue']).localized(strings),
@@ -612,6 +670,7 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
   }
 
   Iterable<String> _timing(Map<String, dynamic> row) sync* {
+    if (row['plan'] case final Map plan) yield planDescription(strings, plan);
     if (row['checked_at_ms'] case final int stamp) {
       final date = DateTime.fromMillisecondsSinceEpoch(stamp);
       final locale = MaterialLocalizations.of(context);
@@ -723,7 +782,8 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
                       ),
                     ],
                     if (row['config'] case final String config)
-                      _exportButton(endpoint, config),
+                      if (!scout.busy || scout.scan?.repeatTotal == 0)
+                        _exportButton(endpoint, config),
                   ],
                 ),
                 if (!wide) ...[
@@ -748,6 +808,12 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
         children: [
           Text(strings.exitRegion(_knownValue(row['exit'])), style: muted),
           for (final line in _timing(row)) Text(line, style: muted),
+          if (!scout.busy)
+            TextButton.icon(
+              onPressed: () => _targets([endpoint]),
+              icon: const Icon(Icons.refresh),
+              label: Text(strings.recheck),
+            ),
         ],
       ),
     );
@@ -939,6 +1005,12 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
         ],
       ),
       _scanAction(),
+      if (scout.hasAccount)
+        TextButton.icon(
+          onPressed: () => _targets(),
+          icon: const Icon(Icons.playlist_add_check),
+          label: Text(strings.manualCheck),
+        ),
       const SizedBox(height: ScoutTheme.space),
       _actionRow(
         icon: Icons.tune,
@@ -1017,7 +1089,19 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
       const SizedBox(height: ScoutTheme.space),
       _stats(result),
     ],
+    if (result != null && result.repeatTotal > 0) _repeatResult(result),
     _resultControls(),
+    if (!scout.busy && result != null && result.rows.length > 1)
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          onPressed: () => _targets([
+            for (final row in result.rows) row['endpoint'] as String,
+          ]),
+          icon: const Icon(Icons.checklist),
+          label: Text(strings.recheckMany),
+        ),
+      ),
     if (result == null)
       Panel(
         title: strings.workingEndpoints,

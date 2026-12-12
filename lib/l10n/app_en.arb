@@ -108,6 +108,38 @@
       }
     }
   },
+  "manualCheck": "Check specific addresses",
+  "manualHelp": "Enter one WARP IPv4:port per line. Use 2408, 500, 1701 or 4500. Duplicates are ignored. A new check replaces the current list.",
+  "invalidTargetLine": "Line {count} requires a supported WARP IPv4 address and UDP port.",
+  "@invalidTargetLine": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "targetLimit": "Enter up to {count} distinct endpoints.",
+  "@targetLimit": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "recheck": "Recheck",
+  "recheckMany": "Recheck selected endpoints",
+  "recheckHelp": "Recheck each IP and port in sequence. A completed check replaces the profile and clears the old speed. Canceling keeps unfinished rows unchanged.",
+  "previousPlan": "Use each endpoint’s last settings",
+  "currentPlan": "Use current settings",
+  "repeatProgress": "Endpoints rechecked",
+  "newNode": "Node",
+  "newRegion": "Exit region",
+  "hiddenNode": "DME hidden",
+  "manualMarker": "Specified IP:port pairs",
+  "checkNow": "Check",
+  "repeatFailed": "Check failed. Profile unavailable.",
+  "unchangedLocation": "Node and region unchanged",
+  "manualHint": "IPv4:port",
   "workingEndpoints": "Working endpoints",
   "waitingForResults": "Waiting for working results…",
   "allHidden": "All working endpoints use DME. Turn off “Hide DME (Moscow)” to see them.",

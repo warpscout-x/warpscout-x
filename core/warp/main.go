@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -125,7 +126,7 @@ func WarpValidateAWG(rawSettings *C.char) *C.char {
 }
 
 //export WarpScanStart
-func WarpScanStart(count, workers, timeout, port, durability, speed C.int, reserved, rawSettings *C.char) *C.char {
+func WarpScanStart(count, workers, timeout, port, durability, speed C.int, rawTargets, rawSettings *C.char) *C.char {
 	opts := scanOptions{int(count), int(workers), int(timeout), int(port), durability != 0}
 	if err := opts.validate(); err != nil {
 		return encodeIssue(err)
@@ -143,20 +144,50 @@ func WarpScanStart(count, workers, timeout, port, durability, speed C.int, reser
 	if a == (account{}) {
 		return encodeIssue(issue("accountRequired", "Load or register a WARP account first."))
 	}
+	plan := checkPlan{awg, opts.timeout, opts.durability}
+	var mode string
+	var targets []netip.AddrPort
+	if rawTargets != nil {
+		mode, targets, err = explicitTargets(C.GoString(rawTargets))
+		if err != nil {
+			return encodeIssue(err)
+		}
+	} else {
+		targets = sampleEndpoints(opts.count, uint16(opts.port))
+	}
+	var state *scanState
+	var indices []int
+	if mode == "previous" || mode == "current" {
+		state = controller.scan
+		indices, err = state.prepareRepeat(targets)
+		if err != nil {
+			return encodeIssue(err)
+		}
+	} else {
+		state = newScanState(targets, speed != 0)
+		state.plan = plan
+		state.manual = mode == "manual"
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	targets := sampleEndpoints(opts.count, uint16(opts.port))
-	state := newScanState(targets, speed != 0)
 	controller.cancel, controller.scan = cancel, state
 	go func() {
-		var ports portDiscovery
-		if opts.port == 0 {
-			ports = state.discoverPorts(ctx, a, state.targets, awg.probePort)
-		}
-		if ctx.Err() == nil {
-			state.run(ctx, a, opts, ports, awg.runProbe)
-		}
-		if speed != 0 && ctx.Err() == nil {
-			state.measureSpeeds(ctx, a, awg.measureEndpointSpeed)
+		if len(indices) > 0 {
+			var current *checkPlan
+			if mode == "current" {
+				current = &plan
+			}
+			state.repeat(ctx, a, indices, current, func(p checkPlan) endpointProbe { return p.awg.runProbe })
+		} else {
+			var ports portDiscovery
+			if mode == "" && opts.port == 0 {
+				ports = state.discoverPorts(ctx, a, state.targets, awg.probePort)
+			}
+			if ctx.Err() == nil {
+				state.run(ctx, a, opts, ports, awg.runProbe)
+			}
+			if speed != 0 && ctx.Err() == nil {
+				state.measureSpeeds(ctx, a, awg.measureEndpointSpeed)
+			}
 		}
 		controller.Lock()
 		state.Lock()

@@ -62,8 +62,9 @@ func sampleWithRand(count int, port uint16, rng *rand.Rand) []netip.AddrPort {
 }
 
 type scanRow struct {
-	CheckedAt int64  `json:"checked_at_ms"`
-	Endpoint  string `json:"endpoint"`
+	Plan      checkPlan `json:"plan"`
+	CheckedAt int64     `json:"checked_at_ms"`
+	Endpoint  string    `json:"endpoint"`
 	probeResult
 	SpeedMbps      *float64 `json:"speed_mbps,omitempty"`
 	SpeedAttempted bool     `json:"speed_attempted"`
@@ -71,6 +72,10 @@ type scanRow struct {
 }
 
 type scanState struct {
+	plan        checkPlan
+	repeatTotal int
+	changes     []recheckChange
+	manual      bool
 	sync.Mutex
 	targets            []netip.AddrPort
 	attempts           int
@@ -86,20 +91,23 @@ type scanState struct {
 }
 
 type scanSnapshot struct {
-	Attempts           int       `json:"attempts"`
-	Total              int       `json:"total"`
-	Complete           int       `json:"complete"`
-	Working            int       `json:"working"`
-	Failed             int       `json:"failed"`
-	Torn               int       `json:"torn"`
-	Done               bool      `json:"done"`
-	Canceled           bool      `json:"canceled"`
-	PortChecksTotal    int       `json:"port_checks_total"`
-	PortChecksComplete int       `json:"port_checks_complete"`
-	Rows               []scanRow `json:"rows"`
-	SpeedTotal         int       `json:"speed_total"`
-	SpeedComplete      int       `json:"speed_complete"`
-	SpeedEnabled       bool      `json:"speed_enabled"`
+	Manual             bool            `json:"manual,omitempty"`
+	RepeatTotal        int             `json:"repeat_total,omitempty"`
+	Changes            []recheckChange `json:"changes,omitempty"`
+	Attempts           int             `json:"attempts"`
+	Total              int             `json:"total"`
+	Complete           int             `json:"complete"`
+	Working            int             `json:"working"`
+	Failed             int             `json:"failed"`
+	Torn               int             `json:"torn"`
+	Done               bool            `json:"done"`
+	Canceled           bool            `json:"canceled"`
+	PortChecksTotal    int             `json:"port_checks_total"`
+	PortChecksComplete int             `json:"port_checks_complete"`
+	Rows               []scanRow       `json:"rows"`
+	SpeedTotal         int             `json:"speed_total"`
+	SpeedComplete      int             `json:"speed_complete"`
+	SpeedEnabled       bool            `json:"speed_enabled"`
 }
 
 type scanFilter struct {
@@ -110,6 +118,7 @@ type scanFilter struct {
 func (s *scanState) snapshot(filter scanFilter) scanSnapshot {
 	s.Lock()
 	result := scanSnapshot{
+		Manual: s.manual, RepeatTotal: s.repeatTotal, Changes: append([]recheckChange(nil), s.changes...),
 		Attempts: s.attempts,
 		Total:    s.total, Complete: len(s.rows), Done: s.done, Canceled: s.canceled,
 		PortChecksTotal: s.portChecksTotal, PortChecksComplete: s.portChecksComplete,
@@ -242,6 +251,7 @@ func (s *scanState) run(ctx context.Context, a account, opts scanOptions, ports 
 	}()
 	for row := range events {
 		s.Lock()
+		row.Plan = s.plan
 		s.rows = append(s.rows, row)
 		s.Unlock()
 	}
