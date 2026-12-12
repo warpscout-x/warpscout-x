@@ -3,12 +3,70 @@ package main
 import (
 	"context"
 	"errors"
+	"math/rand/v2"
 	"net/netip"
 	"reflect"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestSamplePoolCapacity(t *testing.T) {
+	const capacity = len(ipv4Pools) * 254
+	for _, count := range []int{-1, 0, 1, len(ipv4Pools), 24, 70, 1000, capacity, capacity + 1} {
+		targets := sampleWithRand(count, 2408, rand.New(rand.NewPCG(123, 456)))
+		if count < 1 || count > capacity {
+			if targets != nil {
+				t.Fatalf("accepted invalid count %d", count)
+			}
+			continue
+		}
+		if len(targets) != count {
+			t.Fatalf("wanted %d targets, got %d", count, len(targets))
+		}
+		seen := map[netip.Addr]bool{}
+		subnets := map[netip.Prefix]int{}
+		for i, target := range targets {
+			ip := target.Addr()
+			prefix := netip.PrefixFrom(ip, 24).Masked()
+			host := ip.As4()[3]
+			if _, err := allowedEndpoint(target.String()); err != nil || target.Port() != 2408 ||
+				host == 0 || host == 255 || seen[ip] || subnets[prefix] != i/len(ipv4Pools) {
+				t.Fatalf("invalid sample at %d/%d: %s", i, count, target)
+			}
+			subnets[prefix]++
+			seen[ip] = true
+		}
+	}
+}
+
+func TestPartialScanCountsAttemptsSeparately(t *testing.T) {
+	targets := sampleEndpoints(2, 0)
+	state := newScanState([]netip.AddrPort{targets[0], targets[0], targets[1]}, true)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	calls := 0
+	state.run(ctx, account{}, scanOptions{workers: 1, timeout: 8}, portDiscovery{},
+		func(context.Context, account, netip.AddrPort, bool, bool) probeResult {
+			calls++
+			switch calls {
+			case 1:
+				return probeResult{Status: "failed"}
+			case 2:
+				return probeResult{Status: "ok", Colo: "ARN"}
+			default:
+				cancel()
+				return probeResult{Status: "canceled"}
+			}
+		})
+	for _, filter := range []scanFilter{{}, {ExcludeNodes: "ARN"}} {
+		s := state.snapshot(filter)
+		if s.Total != 2 || s.Complete != 1 || s.Attempts != 3 || s.Working != 1 || s.Failed != 0 ||
+			s.SpeedComplete != 0 || s.PortChecksComplete != 0 || (len(s.Rows) == 1) != (filter.ExcludeNodes == "") {
+			t.Fatalf("incorrect partial progress: %+v", s)
+		}
+	}
+}
 
 func TestSampleEndpointsAndBounds(t *testing.T) {
 	opts := scanOptions{maxScanEndpoints, 3, 8, 2408, true}
@@ -107,11 +165,11 @@ func TestScanWorkersCancelAndReuse(t *testing.T) {
 	defer cancel()
 	started := make(chan struct{}, len(targets))
 	var active atomic.Int32
-	state := &scanState{total: len(targets)}
+	state := newScanState(targets, false)
 	finished := make(chan struct{})
 	go func() {
 		defer close(finished)
-		state.run(ctx, account{IPv4: "172.16.0.2"}, opts, targets, portDiscovery{}, func(ctx context.Context, a account, _ netip.AddrPort, negative, durability bool) probeResult {
+		state.run(ctx, account{IPv4: "172.16.0.2"}, opts, portDiscovery{}, func(ctx context.Context, a account, _ netip.AddrPort, negative, durability bool) probeResult {
 			if a.IPv4 != "172.16.0.2" || negative || !durability {
 				t.Error("worker did not receive the account and validation options")
 			}
@@ -142,19 +200,20 @@ func TestScanWorkersCancelAndReuse(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("scan did not finish after cancellation")
 	}
-	if len(started) != 0 || active.Load() != 0 || state.snapshot(scanFilter{}).Complete != opts.workers {
+	partial := state.snapshot(scanFilter{})
+	if len(started) != 0 || active.Load() != 0 || partial.Complete != 0 || partial.Attempts != opts.workers {
 		t.Fatal("worker bound or cancellation outcome incorrect")
 	}
-	next := &scanState{total: 2}
-	next.run(context.Background(), account{}, opts, []netip.AddrPort{targets[0], targets[0], targets[1]}, portDiscovery{},
+	next := newScanState([]netip.AddrPort{targets[0], targets[0], targets[1]}, false)
+	next.run(context.Background(), account{}, opts, portDiscovery{},
 		func(context.Context, account, netip.AddrPort, bool, bool) probeResult {
 			return probeResult{Status: "failed"}
 		})
-	if snapshot := next.snapshot(scanFilter{}); snapshot.Complete != 2 || snapshot.Working != 0 || snapshot.Failed != 2 {
+	if snapshot := next.snapshot(scanFilter{}); snapshot.Total != 2 || snapshot.Complete != 2 || snapshot.Working != 0 || snapshot.Failed != 2 || snapshot.Attempts != 2 {
 		t.Fatalf("unexpected all-failed snapshot: %+v", snapshot)
 	}
 	empty := &scanState{}
-	empty.run(context.Background(), account{}, opts, nil, portDiscovery{},
+	empty.run(context.Background(), account{}, opts, portDiscovery{},
 		func(context.Context, account, netip.AddrPort, bool, bool) probeResult {
 			t.Fatal("empty scan invoked a worker")
 			return probeResult{}

@@ -22,6 +22,11 @@ the preferred ports first for each address. Each port attempt in the main scan u
 configured timeout. Select a specific port to run a single-port scan. Results and exported
 profiles use the port that passed tunnel validation.
 
+A scan samples distinct IPv4 addresses across the supported subnets. The IP:port attempt
+count includes retries on different ports during endpoint checks. Port discovery and
+speed tests have separate counters. Canceling a scan keeps completed results and leaves
+interrupted addresses out of the completed count.
+
 The results filter hides DME (Moscow) by default because some sites may be unreachable
 through this node even when the tunnel check passes. Removing DME from **Exclude nodes**
 shows matching results. Speed tests still skip DME, including when the node changes to

@@ -48,6 +48,7 @@ void main() {
         scout.change(() {
           scout.scan = ScanResult({
             'total': 1,
+            'attempts': 1,
             'complete': 1,
             'working': 1,
             'failed': 0,
@@ -99,6 +100,7 @@ void main() {
       await tester.tap(find.text('Start scan'));
       await tester.pumpAndSettle();
       expect(find.text('Endpoints checked: 1 of 12'), findsOneWidget);
+      expect(find.text('IP:port attempts: 3'), findsOneWidget);
       final partial = find.text('View partial results');
       await tester.ensureVisible(partial);
       await tester.tap(partial);
@@ -118,6 +120,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(scout.busy, isFalse);
       expect(find.text('1 of 12 checked · Canceled'), findsOneWidget);
+      expect(
+        find.text('IP:port attempts: 3 · Unfinished IPs: 11'),
+        findsOneWidget,
+      );
       expect(find.text('192.0.2.24:2408'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
@@ -297,6 +303,7 @@ void main() {
 
       await _chooseLanguage(tester, 'Language', 'Русский');
       expect(find.text('Результаты сканирования'), findsOneWidget);
+      expect(find.text('Попыток подключения к IP:порт: 3'), findsOneWidget);
       expect(find.text('18,8 мс'), findsOneWidget);
       expect(find.text('192.0.2.24:2408'), findsOneWidget);
       expect(scout.starts, 1);
@@ -430,6 +437,7 @@ class _FixtureScout extends Scout {
     busy = true;
     scan = ScanResult({
       'total': 12,
+      'attempts': 3,
       'complete': includeUnknownIssue ? 2 : 1,
       'working': 1,
       'failed': includeUnknownIssue ? 1 : 0,

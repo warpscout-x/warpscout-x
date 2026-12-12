@@ -36,21 +36,26 @@ func supportedScanPort(port int) bool {
 	return false
 }
 
-// Cover distinct /24s first, then sample a different host per additional subnet.
 func sampleEndpoints(count int, port uint16) []netip.AddrPort {
+	return sampleWithRand(count, port, rand.New(rand.NewPCG(rand.Uint64(), rand.Uint64())))
+}
+
+// Draw one host per /24 each round, without replacement within a subnet.
+func sampleWithRand(count int, port uint16, rng *rand.Rand) []netip.AddrPort {
+	const hosts = 254
+	if count < 1 || count > len(ipv4Pools)*hosts {
+		return nil
+	}
 	endpoints := make([]netip.AddrPort, 0, count)
-	order := rand.Perm(len(ipv4Pools))
-	firstHost := make([]int, len(order))
+	order := rng.Perm(len(ipv4Pools))
+	var shuffled [len(ipv4Pools)][]int
 	for i := range count {
 		index := order[i%len(order)]
 		addr := netip.MustParsePrefix(ipv4Pools[index]).Addr().As4()
-		host := rand.IntN(254)
-		if i < len(order) {
-			firstHost[index] = host
-		} else {
-			host = (firstHost[index] + 1 + rand.IntN(253)) % 254
+		if shuffled[index] == nil {
+			shuffled[index] = rng.Perm(hosts)
 		}
-		addr[3] = byte(host + 1)
+		addr[3] = byte(shuffled[index][i/len(order)] + 1)
 		endpoints = append(endpoints, netip.AddrPortFrom(netip.AddrFrom4(addr), port))
 	}
 	return endpoints
@@ -66,6 +71,8 @@ type scanRow struct {
 
 type scanState struct {
 	sync.Mutex
+	targets            []netip.AddrPort
+	attempts           int
 	total              int
 	rows               []scanRow
 	done               bool
@@ -78,6 +85,7 @@ type scanState struct {
 }
 
 type scanSnapshot struct {
+	Attempts           int       `json:"attempts"`
 	Total              int       `json:"total"`
 	Complete           int       `json:"complete"`
 	Working            int       `json:"working"`
@@ -104,6 +112,7 @@ type scanFilter struct {
 func (s *scanState) snapshot(filter scanFilter) scanSnapshot {
 	s.Lock()
 	result := scanSnapshot{
+		Attempts: s.attempts,
 		Total: s.total, Complete: len(s.rows), Done: s.done, Canceled: s.canceled,
 		PortChecksTotal: s.portChecksTotal, PortChecksComplete: s.portChecksComplete,
 		SpeedTotal: s.speedTotal, SpeedComplete: s.speedComplete,
@@ -194,17 +203,42 @@ func metricOrder(a, b *float64) (before, equal bool) {
 
 type endpointProbe func(context.Context, account, netip.AddrPort, bool, bool) probeResult
 
-func (s *scanState) run(ctx context.Context, a account, opts scanOptions, endpoints []netip.AddrPort, ports portDiscovery, check endpointProbe) {
+func newScanState(endpoints []netip.AddrPort, speed bool) *scanState {
+	s := &scanState{speedEnabled: speed}
+	seen := make(map[netip.AddrPort]bool)
+	for _, target := range endpoints {
+		if !seen[target] {
+			seen[target] = true
+			s.targets = append(s.targets, target)
+		}
+	}
+	s.total = len(s.targets)
+	if s.total > 0 && s.targets[0].Port() == 0 {
+		s.portChecksTotal = min(s.total, portSampleSize) * len(scanPorts)
+	}
+	return s
+}
+
+func (s *scanState) run(ctx context.Context, a account, opts scanOptions, ports portDiscovery, check endpointProbe) {
+	counted := func(ctx context.Context, a account, endpoint netip.AddrPort, negative, durability bool) probeResult {
+		s.Lock()
+		s.attempts++
+		s.Unlock()
+		return check(ctx, a, endpoint, negative, durability)
+	}
 	jobs := make(chan netip.AddrPort)
 	events := make(chan scanRow, opts.workers)
 	var workers sync.WaitGroup
-	for range min(opts.workers, len(endpoints)) {
+	for range min(opts.workers, s.total) {
 		workers.Go(func() {
 			for endpoint := range jobs {
 				if ctx.Err() != nil {
 					return
 				}
-				events <- checkEndpoint(ctx, a, opts, endpoint, ports, check)
+				row := checkEndpoint(ctx, a, opts, endpoint, ports, counted)
+				if row.Status != "canceled" {
+					events <- row
+				}
 			}
 		})
 	}
@@ -214,12 +248,7 @@ func (s *scanState) run(ctx context.Context, a account, opts scanOptions, endpoi
 			workers.Wait()
 			close(events)
 		}()
-		seen := make(map[netip.AddrPort]bool)
-		for _, endpoint := range endpoints {
-			if seen[endpoint] {
-				continue
-			}
-			seen[endpoint] = true
+		for _, endpoint := range s.targets {
 			select {
 			case jobs <- endpoint:
 			case <-ctx.Done():

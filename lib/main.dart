@@ -483,10 +483,23 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
     );
   }
 
+  Widget _attemptSummary(ScanResult result) {
+    final remaining = result.number('total') - result.number('complete');
+    final attempts = result.number('attempts');
+    return Text(
+      [
+        strings.connectionAttempts(attempts),
+        if (result.flag('canceled') && remaining > 0)
+          strings.unfinishedAddresses(remaining),
+      ].join(' · '),
+      style: Theme.of(context).textTheme.bodySmall,
+    );
+  }
+
   Widget _progress(ScanResult result) => Panel(
     title: strings.scanProgress,
     children: [
-      if (!result.flag('done') &&
+      if ((!result.flag('done') || result.flag('canceled')) &&
           result.number('port_checks_complete') <
               result.number('port_checks_total'))
         _progressLine(
@@ -499,6 +512,7 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
         result.number('complete'),
         result.number('total'),
       ),
+      _attemptSummary(result),
       if (result.number('speed_total') > 0)
         _progressLine(
           strings.speedTested,
@@ -949,7 +963,11 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
       _message(message),
       const SizedBox(height: ScoutTheme.space),
     ],
-    if (result != null) _stats(result),
+    if (result != null) ...[
+      _attemptSummary(result),
+      const SizedBox(height: ScoutTheme.space),
+      _stats(result),
+    ],
     _actionRow(
       icon: Icons.filter_list,
       title: strings.resultsFilters,
