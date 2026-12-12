@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"math"
 	"math/rand/v2"
 	"net/netip"
 	"sort"
@@ -61,7 +62,8 @@ func sampleWithRand(count int, port uint16, rng *rand.Rand) []netip.AddrPort {
 }
 
 type scanRow struct {
-	Endpoint string `json:"endpoint"`
+	CheckedAt int64  `json:"checked_at_ms"`
+	Endpoint  string `json:"endpoint"`
 	probeResult
 	SpeedMbps      *float64 `json:"speed_mbps,omitempty"`
 	SpeedAttempted bool     `json:"speed_attempted"`
@@ -155,9 +157,22 @@ func sortRows(rows []scanRow, order string) {
 			if before, equal := metricOrder(a.LossPct, b.LossPct); !equal {
 				return before
 			}
-			if before, equal := metricOrder(a.RTTMS, b.RTTMS); !equal {
+			if a.RTTMS != nil && b.RTTMS != nil {
+				left, right := math.Round(*a.RTTMS*10), math.Round(*b.RTTMS*10)
+				if left != right {
+					return left < right
+				}
+			} else if before, equal := metricOrder(a.RTTMS, b.RTTMS); !equal {
 				return before
 			}
+		}
+		left, errA := netip.ParseAddrPort(a.Endpoint)
+		right, errB := netip.ParseAddrPort(b.Endpoint)
+		if errA == nil && errB == nil {
+			return left.Compare(right) < 0
+		}
+		if (errA == nil) != (errB == nil) {
+			return errA == nil
 		}
 		return a.Endpoint < b.Endpoint
 	})

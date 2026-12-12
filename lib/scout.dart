@@ -340,6 +340,8 @@ class Scout extends ChangeNotifier {
     });
   }
 
+  int scanGeneration = 0;
+
   void startScan() {
     if (!settingsReady ||
         busy ||
@@ -358,6 +360,7 @@ class Scout extends ChangeNotifier {
       return;
     }
     change(() {
+      scanGeneration++;
       scan = null;
       message = null;
     });

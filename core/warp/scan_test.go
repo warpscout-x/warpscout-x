@@ -62,7 +62,7 @@ func TestPartialScanCountsAttemptsSeparately(t *testing.T) {
 	for _, filter := range []scanFilter{{}, {HideDME: true}} {
 		s := state.snapshot(filter)
 		if s.Total != 2 || s.Complete != 1 || s.Attempts != 3 || s.Working != 1 || s.Failed != 0 ||
-			s.SpeedComplete != 0 || s.PortChecksComplete != 0 || (len(s.Rows) == 1) != (!filter.HideDME) {
+			(len(s.Rows) > 0 && s.Rows[0].CheckedAt <= 0) || s.SpeedComplete != 0 || s.PortChecksComplete != 0 || (len(s.Rows) == 1) != (!filter.HideDME) {
 			t.Fatalf("incorrect partial progress: %+v", s)
 		}
 	}
@@ -227,5 +227,22 @@ func TestEchoMeasurements(t *testing.T) {
 	one := summarizeEcho(received, 1, 12*time.Millisecond)
 	if one.RTTMS == nil || *one.RTTMS != 12 || one.LossPct != 90 || one.tailLost {
 		t.Fatalf("unexpected one-reply summary: %+v", one)
+	}
+}
+
+func TestDisplayedRTTAndNumericEndpointOrder(t *testing.T) {
+	zero, fast, slow, next := 0.0, 12.11, 12.14, 12.16
+	row := func(endpoint string, rtt *float64) scanRow {
+		return scanRow{Endpoint: endpoint, probeResult: probeResult{Status: "ok", LossPct: &zero, RTTMS: rtt}}
+	}
+	rows := []scanRow{row("192.0.2.10:500", &fast), row("192.0.2.2:2408", &slow), row("192.0.2.2:500", &slow), row("192.0.2.1:500", &next), row("192.0.2.3:500", nil), row("192.0.2.4:500", &zero)}
+	sortRows(rows, "quality")
+	for i, want := range []string{"192.0.2.4:500", "192.0.2.2:500", "192.0.2.2:2408", "192.0.2.10:500", "192.0.2.1:500", "192.0.2.3:500"} {
+		if rows[i].Endpoint != want {
+			t.Fatalf("position %d: got %s want %s", i, rows[i].Endpoint, want)
+		}
+	}
+	if *rows[1].RTTMS != 12.14 {
+		t.Fatal("raw RTT changed")
 	}
 }

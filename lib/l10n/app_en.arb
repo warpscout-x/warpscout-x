@@ -113,7 +113,43 @@
   "allHidden": "All working endpoints use DME. Turn off “Hide DME (Moscow)” to see them.",
   "nonePassed": "No endpoints passed this scan.",
   "profileKeyWarning": "Exported profiles contain the WARP private key.",
-  "rejectedEndpoints": "Failed, torn down or canceled",
+  "visibleResults": "Working endpoints · {visible} of {passed} shown",
+  "@visibleResults": {
+    "placeholders": {
+      "visible": {
+        "type": "int"
+      },
+      "passed": {
+        "type": "int"
+      }
+    }
+  },
+  "checkedAt": "Checked {date}",
+  "@checkedAt": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "probeDuration": "Probe duration · {ms} ms",
+  "@probeDuration": {
+    "placeholders": {
+      "ms": {
+        "type": "int"
+      }
+    }
+  },
+  "shortExit": "Exit {code}",
+  "@shortExit": {
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
+  "dropped": "Dropped",
+  "rejectedEndpoints": "Failures and dropped tunnels",
   "unmeasured": "unmeasured",
   "passed": "Passed",
   "endpointPassed": "Passed",

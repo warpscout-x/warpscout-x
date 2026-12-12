@@ -36,6 +36,11 @@ The node and reported exit region describe the last check and can change on reco
 Older settings retain the sort order and DME visibility. Other location filters no longer
 apply, so enabling speed tests may result in more downloads.
 
+Results show how many passing endpoints are visible. The hidden count includes all
+hidden rows, including failures. Expand a row to see when the probe finished and
+how long it took. Quality sorting compares loss, then tunnel RTT rounded to 0.1 ms,
+then numeric IP address and port. A dash indicates a missing measurement.
+
 Open **AmneziaWG settings** to adjust `Jc`, `Jmin`, `Jmax` and the optional first packet
 `I1`. The presets restore the original settings or use those settings with `I1` off.
 Applying edits affects the next scan. Existing results keep the values used to validate

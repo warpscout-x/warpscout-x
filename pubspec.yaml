@@ -1,7 +1,7 @@
 name: warpscout_x
 description: Cloudflare WARP endpoint diagnostics and profile export.
 publish_to: none
-version: 2.4.0+14
+version: 2.5.0+15
 environment:
   sdk: ^3.13.5
 dependencies:

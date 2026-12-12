@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:warpscout_x/account_store.dart';
 import 'package:warpscout_x/main.dart';
@@ -9,6 +10,117 @@ import 'package:warpscout_x/scout.dart';
 import 'package:warpscout_x/settings_store.dart';
 
 void main() {
+  testWidgets(
+    'Expansion follows the same endpoint after a speed update and reorder',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1240, 1050));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final scout = _FixtureScout();
+      await tester.pumpWidget(WarpScout(createScout: () => scout));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Results'));
+      final first = <String, dynamic>{
+        'endpoint': '192.0.2.1:500',
+        'status': 'ok',
+        'checked_at_ms': 1700000000000,
+        'elapsed_ms': 321,
+        'rtt_ms': 0,
+        'loss_pct': 0,
+        'config': 'fixture',
+      };
+      final other = <String, dynamic>{
+        'endpoint': '192.0.2.2:500',
+        'status': 'ok',
+        'elapsed_ms': 765,
+        'config': 'fixture',
+      };
+      void update(List<Map<String, dynamic>> rows) => scout.change(
+        () => scout.scan = ScanResult({
+          'total': 4,
+          'complete': 4,
+          'attempts': 6,
+          'working': 3,
+          'failed': 1,
+          'torn': 0,
+          'speed_total': 0,
+          'done': true,
+          'rows': rows,
+        }),
+      );
+      update([first, other]);
+      await tester.pumpAndSettle();
+      expect(find.text('Working endpoints · 2 of 3 shown'), findsOneWidget);
+      expect(find.text('Hidden (DME) · 2'), findsOneWidget);
+      expect(find.text('0.0 ms'), findsOneWidget);
+      expect(find.text('—'), findsNWidgets(2));
+      expect(find.text('Probe duration · 321 ms'), findsNothing);
+      Focus.of(tester.element(find.text('192.0.2.1:500'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.textContaining(RegExp('Checked .*23')), findsOneWidget);
+      update([
+        other,
+        {...first, 'speed_mbps': 12.5},
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('Probe duration · 321 ms'), findsOneWidget);
+      expect(find.text('Probe duration · 765 ms'), findsNothing);
+      expect(find.text('12.5 Mbps'), findsOneWidget);
+      expect(
+        find.byTooltip('Export profile for 192.0.2.1:500'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Hidden successes and failed scans on narrow screens with large text',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      final scout = _FixtureScout();
+      await tester.pumpWidget(WarpScout(createScout: () => scout));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Results'));
+      for (final hidden in [true, false]) {
+        scout.change(
+          () => scout.scan = ScanResult({
+            'total': 2,
+            'complete': 2,
+            'attempts': 2,
+            'working': hidden ? 1 : 0,
+            'failed': hidden ? 1 : 2,
+            'torn': 0,
+            'speed_total': 0,
+            'done': true,
+            'rows': [
+              {
+                'endpoint': '192.0.2.45:500',
+                'status': 'failed',
+                'issue': {'code': 'futureCode'},
+              },
+            ],
+          }),
+        );
+        await tester.pumpAndSettle();
+        await tester.drag(find.byType(ListView), const Offset(0, -1200));
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(
+            hidden ? 'All working endpoints use DME' : 'No endpoints passed',
+          ),
+          findsOneWidget,
+        );
+        expect(find.text('192.0.2.45:500'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    },
+  );
+
   for (final ru in [false, true]) {
     testWidgets('DME policy and speed outcomes (ru=$ru)', (tester) async {
       final dispatcher = tester.platformDispatcher;
@@ -319,6 +431,11 @@ void main() {
       await tester.tap(find.text('Отменить'));
       await tester.pumpAndSettle();
       expect(find.text('Проверено 2 из 12 · Отменено'), findsOneWidget);
+      final group = find.text('Ошибки и разрывы туннеля (1)');
+      await tester.drag(find.byType(ListView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      await tester.tap(group);
+      await tester.pumpAndSettle();
       final problem = find.text('Произошла ошибка. Попробуйте ещё раз.');
       await tester.scrollUntilVisible(
         problem,

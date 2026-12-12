@@ -456,21 +456,34 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
               : null,
         ),
         Text(strings.dmePolicy, style: Theme.of(context).textTheme.bodySmall),
-        DropdownButtonFormField<ScanOrder>(
-          isExpanded: true,
-          itemHeight: null,
-          key: ValueKey(scout.settingsRevision),
+        PopupMenuButton<ScanOrder>(
+          enabled: enabled,
+          tooltip: strings.sortEndpoints,
           initialValue: ScanOrder.values.byName(
             scout.filters['sort'] as String,
           ),
-          decoration: InputDecoration(labelText: strings.sortEndpoints),
-          items: [
+          onSelected: (order) => scout.setFilter('sort', order.name),
+          itemBuilder: (_) => [
             for (final order in ScanOrder.values)
-              DropdownMenuItem(value: order, child: Text(order.label(strings))),
+              PopupMenuItem(value: order, child: Text(order.label(strings))),
           ],
-          onChanged: enabled
-              ? (value) => scout.setFilter('sort', value!.name)
-              : null,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 48),
+            child: Row(
+              children: [
+                const Icon(Icons.sort),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    ScanOrder.values
+                        .byName(scout.filters['sort'] as String)
+                        .label(strings),
+                  ),
+                ),
+                const Icon(Icons.arrow_drop_down),
+              ],
+            ),
+          ),
         ),
       ],
     );
@@ -531,152 +544,212 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
     ],
   );
 
-  Widget _results(ScanResult result) => Column(
-    crossAxisAlignment: CrossAxisAlignment.stretch,
-    children: [
-      Panel(
-        title: strings.workingEndpoints,
-        children: [
-          if (result.working.isEmpty)
-            Text(
-              !result.flag('done')
-                  ? strings.waitingForResults
-                  : result.flag('canceled')
-                  ? strings.scanCanceled
-                  : result.number('working') > 0
-                  ? strings.allHidden
-                  : strings.nonePassed,
-            ),
-          if (result.working.isNotEmpty) Text(strings.profileKeyWarning),
-          for (final row in result.working) _endpoint(row),
-        ],
-      ),
-      if (result.rejected.isNotEmpty)
-        Panel(
-          title: strings.rejectedEndpoints,
-          children: [
-            for (final row in result.rejected)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(row['endpoint'] as String),
-                subtitle: Text(
-                  Notice.fromWire(row['issue']).localized(strings),
-                ),
-              ),
-          ],
+  Widget _results(ScanResult result) {
+    final visible = result.working.toList();
+    final rejected = result.rejected.toList();
+    final passed = result.number('working');
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Text(
+          strings.visibleResults(visible.length, passed),
+          style: Theme.of(context).textTheme.titleMedium,
         ),
-    ],
-  );
+        const SizedBox(height: 8),
+        if (visible.isEmpty) ...[
+          Text(
+            passed > 0
+                ? strings.allHidden
+                : !result.flag('done')
+                ? strings.waitingForResults
+                : result.flag('canceled')
+                ? strings.scanCanceled
+                : strings.nonePassed,
+          ),
+          if (result.flag('done'))
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                onPressed: () => _select(0),
+                icon: const Icon(Icons.radar),
+                label: Text(strings.scannerTab),
+              ),
+            ),
+        ] else ...[
+          Text(
+            strings.profileKeyWarning,
+            style: Theme.of(context).textTheme.bodySmall,
+          ),
+          const SizedBox(height: 8),
+          for (final row in visible) _endpoint(row),
+        ],
+        if (rejected.isNotEmpty)
+          Card(
+            child: ExpansionTile(
+              key: ValueKey((
+                'rejected',
+                scout.scanGeneration,
+                visible.isEmpty && result.flag('done'),
+              )),
+              initiallyExpanded: visible.isEmpty && result.flag('done'),
+              title: Text('${strings.rejectedEndpoints} (${rejected.length})'),
+              children: [
+                for (final row in rejected)
+                  ListTile(
+                    title: Text(row['endpoint'] as String),
+                    subtitle: Text(
+                      [
+                        Notice.fromWire(row['issue']).localized(strings),
+                        ..._timing(row),
+                      ].join('\n'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
 
-  String _metric(Object? value, String Function(double) format) =>
-      value is num ? format(value.toDouble()) : strings.unmeasured;
+  Iterable<String> _timing(Map<String, dynamic> row) sync* {
+    if (row['checked_at_ms'] case final int stamp) {
+      final date = DateTime.fromMillisecondsSinceEpoch(stamp);
+      final locale = MaterialLocalizations.of(context);
+      final time = locale.formatTimeOfDay(
+        TimeOfDay.fromDateTime(date),
+        alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+      );
+      yield strings.checkedAt('${locale.formatShortDate(date)} · $time');
+    }
+    if (row['elapsed_ms'] case final int elapsed) {
+      yield strings.probeDuration(elapsed);
+    }
+  }
 
   String _knownValue(Object? value) =>
       value is String && value.isNotEmpty ? value : strings.unknownValue;
 
+  Widget _exportButton(String endpoint, String config) => Builder(
+    builder: (context) => IconButton(
+      tooltip: strings.exportEndpoint(endpoint),
+      icon: const Icon(Icons.ios_share),
+      onPressed: () async {
+        final origin = _shareOrigin(context);
+        try {
+          await exportProfile(endpoint, config, origin);
+        } catch (_) {
+          scout.report(const Notice(NoticeCode.profileExportFailed));
+        }
+      },
+    ),
+  );
+
   Widget _endpoint(Map<String, dynamic> row) {
-    final skippedDme = row['speed_skip'] == 'dme';
     final endpoint = row['endpoint'] as String;
+    final skipped = row['speed_skip'] == 'dme';
+    final theme = Theme.of(context);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+    );
     final location = [
-      row['city'],
-      row['colo_country'],
-    ].whereType<String>().where((s) => s.isNotEmpty).join(', ');
-    return Builder(
-      builder: (context) {
-        final theme = Theme.of(context);
-        final muted = theme.textTheme.bodySmall?.copyWith(
-          color: theme.colorScheme.onSurfaceVariant,
-        );
-        return Card(
-          color: theme.colorScheme.surfaceContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(ScoutTheme.space),
-            child: Column(
+      strings.nodeName(_knownValue(row['colo'])),
+      [
+        row['city'],
+        row['colo_country'],
+      ].whereType<String>().where((s) => s.isNotEmpty).join(', '),
+      strings.shortExit(_knownValue(row['exit'])),
+    ].where((s) => s.isNotEmpty).join(' · ');
+    final identity = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(endpoint, style: theme.textTheme.titleMedium),
+        Text(location, style: muted),
+      ],
+    );
+    Widget metric(String name, String label, String Function(double) format) {
+      final value = row[name];
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value is num
+                ? format(
+                    name == 'rtt_ms'
+                        ? (value * 10).round() / 10
+                        : value.toDouble(),
+                  )
+                : '—',
+            semanticsLabel: value is num ? null : strings.unmeasured,
+            style: theme.textTheme.titleSmall,
+          ),
+          Text(label, style: muted),
+        ],
+      );
+    }
+
+    final rtt = metric('rtt_ms', 'RTT', strings.milliseconds);
+    final loss = metric('loss_pct', strings.loss, strings.percent);
+    final speed = metric('speed_mbps', strings.download, strings.megabits);
+    final showSpeed =
+        !skipped &&
+        (row['speed_mbps'] != null || row['speed_attempted'] == true);
+    return Card(
+      key: ValueKey((scout.scanGeneration, endpoint)),
+      color: theme.colorScheme.surfaceContainer,
+      margin: const EdgeInsets.only(bottom: 8),
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
+        childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
+        expandedCrossAxisAlignment: CrossAxisAlignment.start,
+        expandedAlignment: Alignment.centerLeft,
+        controlAffinity: ListTileControlAffinity.trailing,
+        title: LayoutBuilder(
+          builder: (context, box) {
+            final wide =
+                box.maxWidth >= 620 &&
+                MediaQuery.textScalerOf(context).scale(14) <= 18;
+            return Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Wrap(
-                  spacing: ScoutTheme.space,
-                  runSpacing: 4,
+                Row(
                   children: [
-                    Text(endpoint, style: theme.textTheme.titleMedium),
-                    Text(
-                      strings.endpointPassed,
-                      style: muted?.copyWith(
-                        color: ScoutTheme.success(context),
+                    Expanded(flex: 4, child: identity),
+                    if (wide) ...[
+                      Expanded(flex: 2, child: rtt),
+                      Expanded(flex: 2, child: loss),
+                      Expanded(
+                        flex: 2,
+                        child: showSpeed ? speed : const SizedBox.shrink(),
                       ),
-                    ),
+                    ],
+                    if (row['config'] case final String config)
+                      _exportButton(endpoint, config),
                   ],
                 ),
-                const SizedBox(height: 4),
-                Text(
-                  [
-                    strings.nodeName(_knownValue(row['colo'])),
-                    if (location.isNotEmpty) location,
-                  ].join(' · '),
-                  style: muted,
-                ),
-                Text(
-                  strings.exitRegion(_knownValue(row['exit'])),
-                  style: muted,
-                ),
-                const SizedBox(height: ScoutTheme.space),
-                Wrap(
-                  spacing: ScoutTheme.inset,
-                  runSpacing: 8,
-                  children: [
-                    _Metric(
-                      strings.tunnelRtt,
-                      _metric(row['rtt_ms'], strings.milliseconds),
-                    ),
-                    _Metric(
-                      strings.loss,
-                      _metric(row['loss_pct'], strings.percent),
-                    ),
-                    if (!skippedDme &&
-                        (row['speed_mbps'] != null ||
-                            row['speed_attempted'] == true))
-                      _Metric(
-                        strings.download,
-                        _metric(row['speed_mbps'], strings.megabits),
-                      ),
-                  ],
-                ),
-                if (skippedDme)
+                if (!wide) ...[
+                  const SizedBox(height: 6),
+                  Wrap(
+                    spacing: 18,
+                    runSpacing: 4,
+                    children: [rtt, loss, if (showSpeed) speed],
+                  ),
+                ],
+                if (skipped)
                   Text(
                     row['speed_attempted'] == true
                         ? strings.dmeChanged
                         : strings.dmeSkipped,
                     style: muted,
                   ),
-                if (row['config'] is String)
-                  Builder(
-                    builder: (context) => Tooltip(
-                      message: strings.exportEndpoint(endpoint),
-                      child: TextButton.icon(
-                        onPressed: () async {
-                          final origin = _shareOrigin(context);
-                          try {
-                            await exportProfile(
-                              endpoint,
-                              row['config'] as String,
-                              origin,
-                            );
-                          } catch (_) {
-                            scout.report(
-                              const Notice(NoticeCode.profileExportFailed),
-                            );
-                          }
-                        },
-                        icon: const Icon(Icons.ios_share, size: 18),
-                        label: Text(strings.exportProfile),
-                      ),
-                    ),
-                  ),
               ],
-            ),
-          ),
-        );
-      },
+            );
+          },
+        ),
+        children: [
+          Text(strings.exitRegion(_knownValue(row['exit'])), style: muted),
+          for (final line in _timing(row)) Text(line, style: muted),
+        ],
+      ),
     );
   }
 
@@ -893,43 +966,25 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
     if (scout.message case final message?) _message(message),
   ]);
 
-  Widget _stats(ScanResult result) => LayoutBuilder(
-    builder: (context, constraints) {
-      final columns = switch (constraints.maxWidth) {
-        >= 720 => 4,
-        >= 220 => 2,
-        _ => 1,
-      };
-      final width =
-          (constraints.maxWidth - (columns - 1) * ScoutTheme.space) / columns;
-      return Padding(
-        padding: const EdgeInsets.only(bottom: ScoutTheme.space),
-        child: Wrap(
-          spacing: ScoutTheme.space,
-          runSpacing: ScoutTheme.space,
-          children: [
-            for (final (label, value) in [
-              (strings.checked, result.number('complete')),
-              (strings.passed, result.number('working')),
-              (strings.failed, result.number('failed')),
-              (
-                strings.hiddenDme,
-                result.number('complete') - result.rows.length,
-              ),
-            ])
-              SizedBox(
-                width: width,
-                child: Card(
-                  child: Padding(
-                    padding: const EdgeInsets.all(ScoutTheme.space),
-                    child: _Metric(label, '$value'),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      );
-    },
+  Widget _stats(ScanResult result) => Padding(
+    padding: const EdgeInsets.only(bottom: ScoutTheme.space),
+    child: Wrap(
+      spacing: 16,
+      runSpacing: 4,
+      children: [
+        for (final (label, count) in [
+          (strings.checked, result.number('complete')),
+          (strings.passed, result.number('working')),
+          (strings.failed, result.number('failed')),
+          (strings.dropped, result.number('torn')),
+          (strings.hiddenDme, result.number('complete') - result.rows.length),
+        ])
+          Text(
+            '$label · $count',
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
+      ],
+    ),
   );
 
   Widget _resultPage(ScanResult? result) => _page([
@@ -969,8 +1024,6 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
         children: [Text(strings.resultsPlaceholder)],
       )
     else ...[
-      if (result.number('torn') > 0)
-        Text(strings.tornCount(result.number('torn'))),
       _results(result),
     ],
   ], maxWidth: 1000);

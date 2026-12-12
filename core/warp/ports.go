@@ -88,7 +88,7 @@ func checkEndpoint(ctx context.Context, a account, opts scanOptions, target neti
 		if ctx.Err() != nil && result.Status != "canceled" {
 			return scanRow{Endpoint: endpoint.String(), probeResult: resultWithIssue("canceled", issue("probeCanceled", "Probe canceled."))}
 		}
-		row := scanRow{Endpoint: endpoint.String(), probeResult: result}
+		row := scanRow{CheckedAt: time.Now().UnixMilli(), Endpoint: endpoint.String(), probeResult: result}
 		switch result.Status {
 		case "ok", "canceled":
 			return row
