@@ -22,6 +22,11 @@ the preferred ports first for each address. Each port attempt in the main scan u
 configured timeout. Select a specific port to run a single-port scan. Results and exported
 profiles use the port that passed tunnel validation.
 
+The results filter hides DME (Moscow) by default because some sites may be unreachable
+through this node even when the tunnel check passes. Removing DME from **Exclude nodes**
+shows matching results. Speed tests still skip DME, including when the node changes to
+DME before the download starts.
+
 Open **AmneziaWG settings** to adjust `Jc`, `Jmin`, `Jmax` and the optional first packet
 `I1`. The presets restore the original settings or use those settings with `I1` off.
 Applying edits affects the next scan. Existing results keep the values used to validate

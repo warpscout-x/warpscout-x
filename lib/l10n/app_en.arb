@@ -78,6 +78,9 @@
   "resultsFilters": "Results filters",
   "includeNodes": "Include nodes",
   "excludeNodes": "Exclude nodes",
+  "dmePolicy": "DME (Moscow) is hidden by default because some sites may be unreachable even if the tunnel check passes. Speed tests always skip DME.",
+  "dmeSkipped": "Speed test skipped for DME (Moscow).",
+  "dmeChanged": "Speed test skipped because the node changed to DME (Moscow).",
   "includeExit": "Include exit countries",
   "excludeExit": "Exclude exit countries",
   "sortEndpoints": "Sort working endpoints",
@@ -87,7 +90,7 @@
   "scanProgress": "Scan progress",
   "discoveringPorts": "Discovering UDP ports",
   "endpointsChecked": "Endpoints checked",
-  "speedTested": "Speed tested",
+  "speedTested": "Speed checks processed",
   "noSpeedCandidates": "No eligible endpoints for the speed test.",
   "progressCount": "{label}: {count} of {total}",
   "@progressCount": {

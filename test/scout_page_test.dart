@@ -9,6 +9,85 @@ import 'package:warpscout_x/scout.dart';
 import 'package:warpscout_x/settings_store.dart';
 
 void main() {
+  for (final ru in [false, true]) {
+    testWidgets('DME policy and speed outcomes (ru=$ru)', (tester) async {
+      final dispatcher = tester.platformDispatcher;
+      dispatcher.localesTestValue = [Locale(ru ? 'ru' : 'en')];
+      dispatcher.platformBrightnessTestValue = ru
+          ? Brightness.dark
+          : Brightness.light;
+      addTearDown(dispatcher.clearLocalesTestValue);
+      addTearDown(dispatcher.clearPlatformBrightnessTestValue);
+      await tester.binding.setSurfaceSize(
+        ru ? const Size(320, 720) : const Size(1150, 800),
+      );
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final scout = _FixtureScout();
+      await tester.pumpWidget(WarpScout(createScout: () => scout));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(ru ? 'Результаты' : 'Results'));
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text(ru ? 'Фильтры результатов' : 'Results filters'),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('DME'), findsOneWidget);
+      expect(
+        find.textContaining(ru ? 'скрыт по умолчанию' : 'hidden by default'),
+        findsOneWidget,
+      );
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      for (final (attempted, skipped) in [
+        (false, false),
+        (false, true),
+        (true, true),
+        (true, false),
+      ]) {
+        scout.change(() {
+          scout.scan = ScanResult({
+            'total': 1,
+            'complete': 1,
+            'working': 1,
+            'failed': 0,
+            'torn': 0,
+            'done': true,
+            'speed_enabled': attempted || skipped,
+            'speed_total': attempted ? 1 : 0,
+            'speed_complete': attempted ? 1 : 0,
+            'rows': [
+              {
+                'endpoint': '192.0.2.24:2408',
+                'status': 'ok',
+                'colo': attempted ? 'ARN' : 'DME',
+                'exit': 'RU',
+                'speed_attempted': attempted,
+                if (skipped) 'speed_skip': 'dme',
+              },
+            ],
+          });
+        });
+        await tester.pumpAndSettle();
+        expect(
+          find.textContaining(
+            ru ? 'Замер скорости пропущен' : 'Speed test skipped',
+          ),
+          skipped ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.textContaining(ru ? 'смены узла' : 'node changed'),
+          attempted && skipped ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text(ru ? 'Загрузка' : 'Download'),
+          attempted && !skipped ? findsOneWidget : findsNothing,
+        );
+        expect(tester.takeException(), isNull);
+      }
+    });
+  }
+
   testWidgets(
     'Partial results and cancellation survive navigation and resize',
     (tester) async {

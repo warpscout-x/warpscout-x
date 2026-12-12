@@ -61,6 +61,7 @@ type scanRow struct {
 	probeResult
 	SpeedMbps      *float64 `json:"speed_mbps,omitempty"`
 	SpeedAttempted bool     `json:"speed_attempted"`
+	SpeedSkip      string   `json:"speed_skip,omitempty"`
 }
 
 type scanState struct {

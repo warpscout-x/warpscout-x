@@ -447,7 +447,7 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
           ('excludeNodes', strings.excludeNodes),
           ('includeExit', strings.includeExit),
           ('excludeExit', strings.excludeExit),
-        ])
+        ]) ...[
           TextFormField(
             key: ValueKey((key, scout.settingsRevision)),
             initialValue: scout.filters[key] as String,
@@ -457,6 +457,12 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
             enabled: enabled,
             onChanged: (value) => scout.setFilter(key, value),
           ),
+          if (key == 'excludeNodes')
+            Text(
+              strings.dmePolicy,
+              style: Theme.of(context).textTheme.bodySmall,
+            ),
+        ],
         DropdownButtonFormField<ScanOrder>(
           isExpanded: true,
           itemHeight: null,
@@ -562,6 +568,7 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
       value is String && value.isNotEmpty ? value : strings.unknownValue;
 
   Widget _endpoint(Map<String, dynamic> row) {
+    final skippedDme = row['speed_skip'] == 'dme';
     final endpoint = row['endpoint'] as String;
     final location = [
       row['city'],
@@ -618,14 +625,22 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
                       strings.loss,
                       _metric(row['loss_pct'], strings.percent),
                     ),
-                    if (row['speed_mbps'] != null ||
-                        row['speed_attempted'] == true)
+                    if (!skippedDme &&
+                        (row['speed_mbps'] != null ||
+                            row['speed_attempted'] == true))
                       _Metric(
                         strings.download,
                         _metric(row['speed_mbps'], strings.megabits),
                       ),
                   ],
                 ),
+                if (skippedDme)
+                  Text(
+                    row['speed_attempted'] == true
+                        ? strings.dmeChanged
+                        : strings.dmeSkipped,
+                    style: muted,
+                  ),
                 if (row['config'] is String)
                   Builder(
                     builder: (context) => Tooltip(
