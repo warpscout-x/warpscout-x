@@ -48,7 +48,7 @@ void main() {
           scout.port = 500;
           scout.measureSpeed = true;
           scout.awg = const AwgSettings(mode: 'custom', packet: '<b 0x0102>');
-          scout.filters['excludeNodes'] = 'AMS';
+          scout.filters['hideDme'] = false;
           scout.filters['sort'] = 'speed';
         }),
       ]);
@@ -61,15 +61,55 @@ void main() {
       expect(restored.port, 500);
       expect(restored.measureSpeed, isTrue);
       expect(restored.awg.packet, '<b 0x0102>');
-      expect(restored.filters['excludeNodes'], 'AMS');
+      expect(restored.filters['hideDme'], false);
       expect(restored.filters['sort'], 'speed');
       expect(await restored.replaceSettings(), isTrue);
       expect(restored.hasAccount, isTrue);
-      expect(restored.filters['excludeNodes'], 'DME');
+      expect(restored.filters['hideDme'], true);
       expect(restored.count, 12);
       expect(await account.readAsString(), 'synthetic account fixture');
     },
   );
+
+  test('Legacy settings keep only DME visibility and ordering', () async {
+    final scout = _Scout(store);
+    addTearDown(scout.dispose);
+    await scout.initialize();
+    for (final (excluded, hidden) in <(Object?, bool)>[
+      ('', false),
+      ('AMS', false),
+      (' dMe, ARN ', true),
+      ('AMS dme', true),
+      (null, true),
+      (123, true),
+      ('bad!', true),
+    ]) {
+      final legacy = jsonDecode(encodeSettings(defaultSettings)) as Map;
+      legacy['settings']['filters'] = {
+        'includeExit': 'DE',
+        'excludeExit': 'RU',
+        'includeNodes': 'ARN',
+        if (excluded != null) 'excludeNodes': excluded,
+        'sort': 'endpoint',
+      };
+      final raw = jsonEncode(legacy);
+      await store.write(raw);
+      final loaded = _Scout(store);
+      await loaded.initialize();
+      expect(loaded.removedFilters, isTrue);
+      expect(loaded.filters, {'hideDme': hidden, 'sort': 'endpoint'});
+      loaded.dispose();
+      expect(await scout.replaceSettings(bytes(raw)), isTrue);
+      expect(scout.removedFilters, isTrue);
+      expect(scout.filters, {'hideDme': hidden, 'sort': 'endpoint'});
+      final restored = decodeSettings((await store.read())!);
+      expect(restored.removedFilters, isFalse);
+      expect(restored.values['filters'], scout.filters);
+    }
+    await scout.replaceSettings();
+    expect(scout.removedFilters, isFalse);
+    expect(scout.filters, defaultFilters);
+  });
 
   test('Recovers valid fields locally but rejects an invalid import', () async {
     final data = encodeSettings({

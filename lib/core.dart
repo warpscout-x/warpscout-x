@@ -135,10 +135,8 @@ Notice? startScan({
   required int port,
   required bool durability,
   required bool speed,
-  required Map<String, Object> filters,
   required Map<String, Object> settings,
 }) {
-  final filterData = jsonEncode(filters).toNativeUtf8();
   final settingsData = jsonEncode(settings).toNativeUtf8();
   try {
     return _issue(
@@ -150,13 +148,12 @@ Notice? startScan({
           port,
           durability ? 1 : 0,
           speed ? 1 : 0,
-          filterData,
+          nullptr, // Reserved ABI slot formerly used for speed filters.
           settingsData,
         ),
       ),
     );
   } finally {
-    malloc.free(filterData);
     malloc.free(settingsData);
   }
 }

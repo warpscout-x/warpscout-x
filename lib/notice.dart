@@ -34,7 +34,6 @@ enum NoticeCode {
   cancelActiveOperation,
   accountAlreadyLoaded,
   accountRequired,
-  invalidSpeedFilters,
   scanLimits,
   unsupportedPort,
   warpKeyCreation,

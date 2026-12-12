@@ -19,8 +19,8 @@ func TestSpeedPhaseFiltersRanksAndPreservesProfiles(t *testing.T) {
 	}}
 	a := account{IPv4: "172.16.0.2"}
 	var checked []string
-	filter := scanFilter{ExcludeNodes: "AMS", Sort: "speed"}
-	state.measureSpeeds(context.Background(), a, filter,
+	filter := scanFilter{Sort: "speed"}
+	state.measureSpeeds(context.Background(), a,
 		func(_ context.Context, got account, endpoint netip.AddrPort, node string) speedResult {
 			if got != a {
 				t.Fatal("speed phase used a different account")
@@ -29,12 +29,12 @@ func TestSpeedPhaseFiltersRanksAndPreservesProfiles(t *testing.T) {
 			speed := 10.0 * float64(len(checked))
 			return speedResult{mbps: &speed}
 		})
-	if !reflect.DeepEqual(checked, []string{"188.114.96.2:2408 FRA", "188.114.96.4:2408 ARN"}) {
+	if !reflect.DeepEqual(checked, []string{"188.114.96.2:2408 FRA", "188.114.96.4:2408 ARN", "188.114.96.5:2408 AMS"}) {
 		t.Fatalf("unexpected speed candidates: %v", checked)
 	}
 	snapshot := state.snapshot(filter)
-	if snapshot.SpeedTotal != 2 || snapshot.SpeedComplete != 2 ||
-		snapshot.Rows[0].Config != "second" || snapshot.Rows[1].Config != "first" {
+	if snapshot.SpeedTotal != 3 || snapshot.SpeedComplete != 3 ||
+		snapshot.Rows[0].Colo != "AMS" || snapshot.Rows[1].Config != "second" || snapshot.Rows[2].Config != "first" {
 		t.Fatal("speed phase did not preserve the profiles or sort by measured throughput")
 	}
 }
@@ -44,8 +44,8 @@ func TestSpeedSkipAfterFilterEdit(t *testing.T) {
 		{probeResult: probeResult{Status: "ok", Colo: "DME"}},
 		{probeResult: probeResult{Status: "failed", Colo: "DME"}},
 	}}
-	filter := scanFilter{ExcludeNodes: "dme"}
-	state.measureSpeeds(context.Background(), account{}, filter, nil)
+	filter := scanFilter{HideDME: true}
+	state.measureSpeeds(context.Background(), account{}, nil)
 	if len(state.snapshot(filter).Rows) != 0 {
 		t.Fatal("DME exclusion ignored")
 	}
@@ -62,7 +62,7 @@ func TestSpeedNodeRecheck(t *testing.T) {
 			Endpoint: "192.0.2.1:2408", probeResult: probeResult{Status: "ok", Colo: "ARN", Config: "original"},
 		}}}
 		downloads := 0
-		state.measureSpeeds(context.Background(), account{}, scanFilter{}, func(_ context.Context, _ account, _ netip.AddrPort, expected string) speedResult {
+		state.measureSpeeds(context.Background(), account{}, func(_ context.Context, _ account, _ netip.AddrPort, expected string) speedResult {
 			return speedForNode(expected, actual, func() *float64 {
 				downloads++
 				return nil // Ordinary download failure.
@@ -86,7 +86,7 @@ func TestSpeedPhaseCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	attempts := 0
-	state.measureSpeeds(ctx, account{}, scanFilter{}, func(context.Context, account, netip.AddrPort, string) speedResult {
+	state.measureSpeeds(ctx, account{}, func(context.Context, account, netip.AddrPort, string) speedResult {
 		attempts++
 		cancel()
 		return speedResult{}

@@ -67,6 +67,7 @@ class Scout extends ChangeNotifier {
   bool hasAccount = false, saved = false, ready = false, busy = false;
   bool _closed = false;
   Timer? _timer;
+  bool removedFilters = false;
   bool settingsReady = false;
   bool _protectSettingsFile = false;
   Notice? settingsMessage;
@@ -79,6 +80,7 @@ class Scout extends ChangeNotifier {
       if (bytes != null) {
         final decoded = decodeSettings(bytes, recover: true);
         _applySettings(decoded.values);
+        removedFilters = decoded.removedFilters;
         if (decoded.recovered) {
           settingsMessage = const Notice(NoticeCode.settingsPartiallyRecovered);
         }
@@ -140,11 +142,12 @@ class Scout extends ChangeNotifier {
 
   Future<bool> replaceSettings([Uint8List? bytes]) async {
     if (busy || !settingsReady || _closed) return false;
-    final values = bytes == null
-        ? {...defaultSettings, 'language': language.name}
-        : decodeSettings(bytes).values;
+    final decoded = bytes == null ? null : decodeSettings(bytes);
+    final values =
+        decoded?.values ?? {...defaultSettings, 'language': language.name};
     change(() {
       _applySettings(values);
+      removedFilters = decoded?.removedFilters ?? false;
       _protectSettingsFile = false;
     });
     final saved = _saveSettings();
@@ -349,7 +352,6 @@ class Scout extends ChangeNotifier {
             port: port,
             durability: durability,
             speed: measureSpeed,
-            filters: filters,
             settings: awg.wire,
           ),
         )) {
@@ -382,7 +384,7 @@ class Scout extends ChangeNotifier {
     });
   }
 
-  void setFilter(String key, String value) {
+  void setFilter(String key, Object value) {
     if (!settingsReady || _closed) return;
     changeSettings(() => filters[key] = value);
     if (scan != null) refresh();

@@ -125,7 +125,7 @@ func WarpValidateAWG(rawSettings *C.char) *C.char {
 }
 
 //export WarpScanStart
-func WarpScanStart(count, workers, timeout, port, durability, speed C.int, rawFilter, rawSettings *C.char) *C.char {
+func WarpScanStart(count, workers, timeout, port, durability, speed C.int, reserved, rawSettings *C.char) *C.char {
 	opts := scanOptions{int(count), int(workers), int(timeout), int(port), durability != 0}
 	if err := opts.validate(); err != nil {
 		return encodeIssue(err)
@@ -133,10 +133,6 @@ func WarpScanStart(count, workers, timeout, port, durability, speed C.int, rawFi
 	awg, err := parseAWGSettings(C.GoString(rawSettings))
 	if err != nil {
 		return encodeIssue(err)
-	}
-	var speedFilter scanFilter
-	if speed != 0 && json.Unmarshal([]byte(C.GoString(rawFilter)), &speedFilter) != nil {
-		return encodeIssue(issue("invalidSpeedFilters", "Could not read the filters for the speed test."))
 	}
 	controller.Lock()
 	defer controller.Unlock()
@@ -160,7 +156,7 @@ func WarpScanStart(count, workers, timeout, port, durability, speed C.int, rawFi
 			state.run(ctx, a, opts, ports, awg.runProbe)
 		}
 		if speed != 0 && ctx.Err() == nil {
-			state.measureSpeeds(ctx, a, speedFilter, awg.measureEndpointSpeed)
+			state.measureSpeeds(ctx, a, awg.measureEndpointSpeed)
 		}
 		controller.Lock()
 		state.Lock()

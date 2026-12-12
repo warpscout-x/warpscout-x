@@ -53,16 +53,16 @@ func TestPartialScanCountsAttemptsSeparately(t *testing.T) {
 			case 1:
 				return probeResult{Status: "failed"}
 			case 2:
-				return probeResult{Status: "ok", Colo: "ARN"}
+				return probeResult{Status: "ok", Colo: "DME"}
 			default:
 				cancel()
 				return probeResult{Status: "canceled"}
 			}
 		})
-	for _, filter := range []scanFilter{{}, {ExcludeNodes: "ARN"}} {
+	for _, filter := range []scanFilter{{}, {HideDME: true}} {
 		s := state.snapshot(filter)
 		if s.Total != 2 || s.Complete != 1 || s.Attempts != 3 || s.Working != 1 || s.Failed != 0 ||
-			s.SpeedComplete != 0 || s.PortChecksComplete != 0 || (len(s.Rows) == 1) != (filter.ExcludeNodes == "") {
+			s.SpeedComplete != 0 || s.PortChecksComplete != 0 || (len(s.Rows) == 1) != (!filter.HideDME) {
 			t.Fatalf("incorrect partial progress: %+v", s)
 		}
 	}
@@ -132,9 +132,6 @@ func TestScanFiltersAndRanking(t *testing.T) {
 	}{
 		{scanFilter{}, []string{"B", "C", "A", "D", "E"}},
 		{scanFilter{Sort: "endpoint"}, []string{"A", "B", "C", "D", "E"}},
-		{scanFilter{IncludeExit: "de"}, []string{"B", "C", "D", "E"}},
-		{scanFilter{IncludeNodes: "ams, fra", ExcludeNodes: "AMS"}, []string{"A", "D", "E"}},
-		{scanFilter{ExcludeNodes: "ams"}, []string{"C", "A", "D", "E"}},
 	} {
 		if got := read(tc.filter); !reflect.DeepEqual(got, tc.want) {
 			t.Fatalf("filter %+v got %v, want %v", tc.filter, got, tc.want)
@@ -144,12 +141,12 @@ func TestScanFiltersAndRanking(t *testing.T) {
 
 func TestExcludedNodeHidesWorkingAndTornResults(t *testing.T) {
 	state := &scanState{total: 4, rows: []scanRow{
-		{Endpoint: "A", probeResult: probeResult{Status: "ok", Colo: "DME", Exit: "US", Config: "working profile"}},
+		{Endpoint: "A", probeResult: probeResult{Status: "ok", Colo: "DME", Exit: "RU", Config: "working profile"}},
 		{Endpoint: "B", probeResult: probeResult{Status: "torn_down", Colo: "dme", Exit: "RU"}},
 		{Endpoint: "C", probeResult: probeResult{Status: "ok", Colo: "ARN", Exit: "RU"}},
 		{Endpoint: "D", probeResult: probeResult{Status: "failed"}},
 	}}
-	filtered := state.snapshot(scanFilter{ExcludeNodes: "DME"})
+	filtered := state.snapshot(scanFilter{HideDME: true})
 	if filtered.Complete != 4 || len(filtered.Rows) != 2 || filtered.Rows[0].Endpoint != "C" || filtered.Rows[1].Endpoint != "D" {
 		t.Fatal("DME exclusion should hide both DME rows and retain the other node and failure")
 	}

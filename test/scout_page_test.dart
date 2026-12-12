@@ -27,17 +27,18 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text(ru ? 'Результаты' : 'Results'));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.text(ru ? 'Фильтры результатов' : 'Results filters'),
+      final toggle = find.text(
+        ru ? 'Скрывать DME (Москва)' : 'Hide DME (Moscow)',
       );
+      expect(toggle, findsOneWidget);
+      expect(find.byType(TextFormField), findsNothing);
+      await tester.tap(toggle);
       await tester.pumpAndSettle();
-      expect(find.text('DME'), findsOneWidget);
+      expect(scout.filters['hideDme'], false);
       expect(
         find.textContaining(ru ? 'скрыт по умолчанию' : 'hidden by default'),
         findsOneWidget,
       );
-      await tester.tap(find.byType(BackButton));
-      await tester.pumpAndSettle();
 
       for (final (attempted, skipped) in [
         (false, false),
@@ -70,6 +71,10 @@ void main() {
           });
         });
         await tester.pumpAndSettle();
+        if (ru) {
+          await tester.drag(find.byType(ListView), const Offset(0, -550));
+          await tester.pumpAndSettle();
+        }
         expect(
           find.textContaining(
             ru ? 'Замер скорости пропущен' : 'Speed test skipped',
@@ -105,12 +110,16 @@ void main() {
       await tester.ensureVisible(partial);
       await tester.tap(partial);
       await tester.pumpAndSettle();
+      await tester.drag(find.byType(ListView), const Offset(0, -480));
+      await tester.pumpAndSettle();
       expect(find.text('192.0.2.24:2408'), findsOneWidget);
       expect(
         find.byTooltip('Export profile for 192.0.2.24:2408'),
         findsOneWidget,
       );
 
+      await tester.drag(find.byType(ListView), const Offset(0, 600));
+      await tester.pumpAndSettle();
       await tester.binding.setSurfaceSize(const Size(1100, 620));
       await tester.pumpAndSettle();
       expect(find.text('Scan results'), findsOneWidget);
@@ -235,11 +244,9 @@ void main() {
     await tester.tap(find.text('Results'));
     await tester.pumpAndSettle();
     expect(find.text('Scan results'), findsOneWidget);
-    await tester.tap(find.text('Results filters'));
-    await tester.pumpAndSettle();
-    final nodeField = find.widgetWithText(TextFormField, 'Exclude nodes');
-    await tester.enterText(nodeField, 'DME, AMS');
-    await tester.pageBack();
+    final toggle = find.text('Hide DME (Moscow)');
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
     await tester.pumpAndSettle();
 
     await tester.binding.setSurfaceSize(const Size(1200, 620));
@@ -252,9 +259,10 @@ void main() {
     expect(find.text('Start scan'), findsOneWidget);
     await tester.tap(find.text('Results'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Results filters'));
-    await tester.pumpAndSettle();
-    expect(find.text('DME, AMS'), findsOneWidget);
+    expect(
+      tester.widget<SwitchListTile>(find.byType(SwitchListTile)).value,
+      isFalse,
+    );
     expect(tester.takeException(), isNull);
   });
 

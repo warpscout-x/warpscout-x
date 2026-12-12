@@ -15,13 +15,7 @@ const maximumTimeout = 30;
 
 enum AppLanguage { system, ru, en }
 
-const defaultFilters = {
-  'includeNodes': '',
-  'excludeNodes': 'DME',
-  'includeExit': '',
-  'excludeExit': '',
-  'sort': 'quality',
-};
+const defaultFilters = <String, Object>{'hideDme': true, 'sort': 'quality'};
 
 const _defaultAwg = {
   'jc': 6,
@@ -50,13 +44,23 @@ class UnsupportedSettingsVersion implements Exception {
 String encodeSettings(Map<String, Object> values) => jsonEncode({
   'format': 'warpscout-x-settings',
   'version': 1,
-  'settings': values,
+  // Keep the v1 file readable by older clients without retaining custom lists.
+  'settings': {
+    ...values,
+    'filters': {
+      'includeNodes': '',
+      'excludeNodes': (values['filters'] as Map)['hideDme'] == false
+          ? ''
+          : 'DME',
+      'includeExit': '',
+      'excludeExit': '',
+      'sort': (values['filters'] as Map)['sort'],
+    },
+  },
 });
 
-({Map<String, Object> values, bool recovered}) decodeSettings(
-  Uint8List bytes, {
-  bool recover = false,
-}) {
+({Map<String, Object> values, bool recovered, bool removedFilters})
+decodeSettings(Uint8List bytes, {bool recover = false}) {
   if (bytes.length > settingsFileLimit) {
     throw const NoticeFormatException(NoticeCode.settingsFileSize);
   }
@@ -107,6 +111,33 @@ String encodeSettings(Map<String, Object> values) => jsonEncode({
   final awg = field(raw, 'awg', _defaultAwg, validAwg) as Map;
   final rawFilters =
       field(raw, 'filters', defaultFilters, (v) => v is Map) as Map;
+  var removedFilters = false;
+  bool hideDme() {
+    // Older versions accepted comma- and whitespace-separated lists.
+    final split = RegExp(r'[,\s]+');
+    for (final key in ['includeNodes', 'includeExit', 'excludeExit']) {
+      final value = rawFilters[key];
+      if (value is String && value.split(split).any((code) => code.isNotEmpty))
+        removedFilters = true;
+    }
+    final excluded = rawFilters['excludeNodes'];
+    if (excluded is! String || excluded.length > 1024) {
+      recovered = true;
+      return true;
+    }
+    final codes = excluded
+        .toUpperCase()
+        .split(split)
+        .where((code) => code.isNotEmpty);
+    if (codes.any((code) => !RegExp(r'^[A-Z]{3}$').hasMatch(code))) {
+      recovered = true;
+      removedFilters = true;
+      return true;
+    }
+    if (codes.any((code) => code != 'DME')) removedFilters = true;
+    return codes.contains('DME');
+  }
+
   final values = <String, Object>{
     // Schema v1 files created before localization have no language field.
     if (raw.containsKey('language'))
@@ -134,16 +165,16 @@ String encodeSettings(Map<String, Object> values) => jsonEncode({
             : awg[name] as Object,
     },
     'filters': <String, Object>{
-      for (final entry in defaultFilters.entries)
-        entry.key: field(rawFilters, entry.key, entry.value, (v) {
-          if (entry.key == 'sort') {
-            return const ['quality', 'speed', 'endpoint'].contains(v);
-          }
-          return v is String && v.length <= 1024;
-        }),
+      'hideDme': hideDme(),
+      'sort': field(
+        rawFilters,
+        'sort',
+        'quality',
+        (v) => const ['quality', 'speed', 'endpoint'].contains(v),
+      ),
     },
   };
-  return (values: values, recovered: recovered);
+  return (values: values, recovered: recovered, removedFilters: removedFilters);
 }
 
 class SettingsStore {

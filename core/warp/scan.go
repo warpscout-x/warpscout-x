@@ -7,7 +7,6 @@ import (
 	"sort"
 	"strings"
 	"sync"
-	"unicode"
 )
 
 const maxScanEndpoints = 24
@@ -102,18 +101,15 @@ type scanSnapshot struct {
 }
 
 type scanFilter struct {
-	IncludeNodes string `json:"includeNodes"`
-	ExcludeNodes string `json:"excludeNodes"`
-	IncludeExit  string `json:"includeExit"`
-	ExcludeExit  string `json:"excludeExit"`
-	Sort         string `json:"sort"`
+	HideDME bool   `json:"hideDme"`
+	Sort    string `json:"sort"`
 }
 
 func (s *scanState) snapshot(filter scanFilter) scanSnapshot {
 	s.Lock()
 	result := scanSnapshot{
 		Attempts: s.attempts,
-		Total: s.total, Complete: len(s.rows), Done: s.done, Canceled: s.canceled,
+		Total:    s.total, Complete: len(s.rows), Done: s.done, Canceled: s.canceled,
 		PortChecksTotal: s.portChecksTotal, PortChecksComplete: s.portChecksComplete,
 		SpeedTotal: s.speedTotal, SpeedComplete: s.speedComplete,
 		SpeedEnabled: s.speedEnabled,
@@ -137,35 +133,8 @@ func (s *scanState) snapshot(filter scanFilter) scanSnapshot {
 	return result
 }
 
-func (f scanFilter) matches(row scanRow) bool {
-	return matchesCodes(row.Colo, f.IncludeNodes, f.ExcludeNodes) &&
-		matchesCodes(row.Exit, f.IncludeExit, f.ExcludeExit)
-}
-
 func (f scanFilter) shows(row scanRow) bool {
-	if row.Status == "ok" {
-		return f.matches(row)
-	}
-	// Keep diagnostics without metadata while honoring an explicit node exclusion.
-	return matchesCodes(row.Colo, "", f.ExcludeNodes)
-}
-
-func matchesCodes(value, include, exclude string) bool {
-	delimiter := func(ch rune) bool { return ch == ',' || unicode.IsSpace(ch) }
-	in := strings.FieldsFunc(include, delimiter)
-	out := strings.FieldsFunc(exclude, delimiter)
-	if value == "" {
-		return len(in) == 0
-	}
-	contains := func(codes []string) bool {
-		for _, code := range codes {
-			if strings.EqualFold(value, code) {
-				return true
-			}
-		}
-		return false
-	}
-	return (len(in) == 0 || contains(in)) && !contains(out)
+	return !f.HideDME || !strings.EqualFold(row.Colo, "DME")
 }
 
 func sortRows(rows []scanRow, order string) {

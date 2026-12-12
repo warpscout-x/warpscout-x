@@ -28,16 +28,20 @@ speed tests have separate counters. Canceling a scan keeps completed results and
 interrupted addresses out of the completed count.
 
 The results filter hides DME (Moscow) by default because some sites may be unreachable
-through this node even when the tunnel check passes. Removing DME from **Exclude nodes**
-shows matching results. Speed tests still skip DME, including when the node changes to
+through this node even when the tunnel check passes. Turn off **Hide DME (Moscow)** in
+**Results** to reveal those rows without rescanning. Speed tests still skip DME, including when the node changes to
 DME before the download starts.
+
+The node and reported exit region describe the last check and can change on reconnect.
+Older settings retain the sort order and DME visibility. Other location filters no longer
+apply, so enabling speed tests may result in more downloads.
 
 Open **AmneziaWG settings** to adjust `Jc`, `Jmin`, `Jmax` and the optional first packet
 `I1`. The presets restore the original settings or use those settings with `I1` off.
 Applying edits affects the next scan. Existing results keep the values used to validate
 their endpoints, including in the exported profiles.
 
-Scan settings, result filters, and sort order are saved on this device. Open **Scan settings →
+Scan settings, DME visibility, and sort order are saved on this device. Open **Scan settings →
 Manage settings** to import or export them as a JSON file or restore the defaults. The export
 contains only settings. Resetting them leaves the WARP account intact.
 

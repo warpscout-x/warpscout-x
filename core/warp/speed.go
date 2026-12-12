@@ -26,7 +26,7 @@ type speedResult struct {
 
 type endpointSpeedCheck func(context.Context, account, netip.AddrPort, string) speedResult
 
-func (s *scanState) measureSpeeds(ctx context.Context, a account, filter scanFilter, measure endpointSpeedCheck) {
+func (s *scanState) measureSpeeds(ctx context.Context, a account, measure endpointSpeedCheck) {
 	var candidates []int
 	s.Lock()
 	for i, row := range s.rows {
@@ -36,7 +36,7 @@ func (s *scanState) measureSpeeds(ctx context.Context, a account, filter scanFil
 		// Record the reason even for rows revealed by a later filter edit.
 		if strings.EqualFold(row.Colo, "DME") {
 			s.rows[i].SpeedSkip = skipDME
-		} else if codeOfLength(row.Colo, 3) && filter.matches(row) {
+		} else if codeOfLength(row.Colo, 3) {
 			candidates = append(candidates, i)
 		}
 	}

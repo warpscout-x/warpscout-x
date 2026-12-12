@@ -109,11 +109,13 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
     super.dispose();
   }
 
-  Future<bool> _confirm(String title, String action) async =>
+  Future<bool> _confirm(String title, String action, {String? detail}) async =>
       await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
           title: Text(title),
+          scrollable: true,
+          content: detail == null ? null : Text(detail),
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(context, false),
@@ -270,6 +272,9 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
       if (!await _confirm(
             strings.importSettingsQuestion,
             strings.importAction,
+            detail: decodeSettings(bytes).removedFilters
+                ? strings.removedFilters
+                : null,
           ) ||
           !mounted ||
           scout.busy)
@@ -437,32 +442,20 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
     ],
   );
 
-  Widget _filters() {
-    final enabled = scout.settingsReady && (!scout.busy || !scout.measureSpeed);
+  Widget _resultControls() {
+    final enabled = scout.settingsReady;
     return Panel(
-      title: strings.resultsFilters,
+      title: strings.resultDisplay,
       children: [
-        for (final (key, label) in [
-          ('includeNodes', strings.includeNodes),
-          ('excludeNodes', strings.excludeNodes),
-          ('includeExit', strings.includeExit),
-          ('excludeExit', strings.excludeExit),
-        ]) ...[
-          TextFormField(
-            key: ValueKey((key, scout.settingsRevision)),
-            initialValue: scout.filters[key] as String,
-            maxLength: 1024,
-            decoration: InputDecoration(labelText: label, counterText: ''),
-            autocorrect: false,
-            enabled: enabled,
-            onChanged: (value) => scout.setFilter(key, value),
-          ),
-          if (key == 'excludeNodes')
-            Text(
-              strings.dmePolicy,
-              style: Theme.of(context).textTheme.bodySmall,
-            ),
-        ],
+        SwitchListTile.adaptive(
+          contentPadding: EdgeInsets.zero,
+          title: Text(strings.hideDme),
+          value: scout.filters['hideDme'] as bool,
+          onChanged: enabled
+              ? (value) => scout.setFilter('hideDme', value)
+              : null,
+        ),
+        Text(strings.dmePolicy, style: Theme.of(context).textTheme.bodySmall),
         DropdownButtonFormField<ScanOrder>(
           isExpanded: true,
           itemHeight: null,
@@ -895,6 +888,7 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
         _progress(result),
       ],
     ],
+    if (scout.removedFilters) Text(strings.removedFilters),
     if (scout.settingsMessage case final message?) _message(message),
     if (scout.message case final message?) _message(message),
   ]);
@@ -919,7 +913,7 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
               (strings.passed, result.number('working')),
               (strings.failed, result.number('failed')),
               (
-                strings.hiddenByFilters,
+                strings.hiddenDme,
                 result.number('complete') - result.rows.length,
               ),
             ])
@@ -968,15 +962,7 @@ class _ScoutPageState extends State<_ScoutPage> with WidgetsBindingObserver {
       const SizedBox(height: ScoutTheme.space),
       _stats(result),
     ],
-    _actionRow(
-      icon: Icons.filter_list,
-      title: strings.resultsFilters,
-      subtitle: ScanOrder.values
-          .byName(scout.filters['sort'] as String)
-          .label(strings),
-      onTap: () =>
-          _openPanel((strings) => strings.resultsFilters, () => [_filters()]),
-    ),
+    _resultControls(),
     if (result == null)
       Panel(
         title: strings.workingEndpoints,

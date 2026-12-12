@@ -42,7 +42,6 @@ extension NoticeText on Notice {
     NoticeCode.cancelActiveOperation => strings.cancelActiveOperation,
     NoticeCode.accountAlreadyLoaded => strings.accountAlreadyLoaded,
     NoticeCode.accountRequired => strings.accountRequired,
-    NoticeCode.invalidSpeedFilters => strings.invalidSpeedFilters,
     NoticeCode.scanLimits => strings.scanLimits,
     NoticeCode.unsupportedPort => strings.unsupportedPort,
     NoticeCode.warpKeyCreation => strings.warpKeyCreation,
