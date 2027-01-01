@@ -3,7 +3,7 @@ module local.warpscout/warpprobe
 go 1.26.3
 
 require (
-	github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261116
+	github.com/amnezia-vpn/amneziawg-go/v3 v3.1.20261221
 	golang.org/x/net v0.63.0
 )
 
